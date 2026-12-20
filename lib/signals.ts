@@ -18,22 +18,20 @@ export function collectSignals(settings: PipelineSettings, brands: Brand[], plan
   const content = resolveContent(settings.inputs);
   const visible = plan?.steps.slice(0, revealed) ?? [];
   const has = (id: string) => visible.some(step => step.id === id && step.status !== "skipped");
-  const deepAI = visible.some(step => step.id === "deep-4" && step.status === "done");
   const fetched = has("deep-2");
-  const checked = has("deep-5");
   const fromCache = plan?.cacheHit && plan.fastEntry.source !== "quick_guess" && has("fast-3");
-  const entry = deepAI && plan?.writtenEntry ? plan.writtenEntry : plan?.fastEntry;
-  const card = entry?.card ?? null;
+  const entry = plan?.fastEntry;
+  const card = plan?.decision.card ?? null;
   const ready = has("fast-2");
   if (settings.mode === "baseline") return { topic: { ready, values: ready ? card?.topics ?? [] : [], source: plan?.decision.baselineInfo?.source ?? "broad category", evidence: ready ? [{ label: "Scanned metadata", value: plan?.decision.baselineInfo?.scannedText ?? "" }] : [] }, tone: { ready: false, mood: "", tier: "Safe", notFor: [], blockedBrandIds: [], source: "Not in baseline" }, contentType: { ready: false, value: "", source: "Not in baseline" }, moment: { ready: false, values: [], tags: [], source: "Not in baseline" }, card, premiumAllowed: false, qualityScore: 0, source: entry?.source ?? "quick_guess" };
-  const qualityScore = checked && plan?.writtenEntry ? plan.writtenEntry.qualityScore : entry?.qualityScore ?? 0;
+  const qualityScore = card?.attributes ? card.attributes.qualityScore / 100 : entry?.qualityScore ?? 0;
   const initialSource = settings.inputs.channel === "app" ? "from app category" : settings.inputs.channel === "video" ? "from title" : "from headline";
-  const source = deepAI || fromCache && entry?.source === "deep_path" ? "from AI" : (fetched || fromCache) && content.crawlerBlocked ? "from publisher signals" : settings.inputs.channel === "app" && (fetched || fromCache) ? "from app signals" : settings.inputs.channel === "video" && fetched ? "from transcript" : initialSource;
+  const source = fromCache && entry?.source === "deep_path" ? "from AI" : (fetched || fromCache) && content.crawlerBlocked ? "from publisher signals" : settings.inputs.channel === "app" && (fetched || fromCache) ? "from app signals" : settings.inputs.channel === "video" && fetched ? "from transcript" : initialSource;
 
   let evidence: { label: string; value: string }[] = [];
   if (settings.inputs.channel === "video") {
     evidence = [{ label: "Title", value: content.title }];
-    if (fetched || fromCache) evidence.push({ label: "Tags", value: [...content.topics, ...content.safetyTags].join(", ") }, { label: "Transcript", value: content.text.join(" ") });
+    if ((fetched || fromCache) && !settings.integrationToggles.noTranscript) evidence.push({ label: "Tags", value: [...content.topics, ...content.safetyTags].join(", ") }, { label: "Transcript", value: content.text.join(" ") });
   } else if (settings.inputs.channel === "app") {
     evidence = [{ label: "App category", value: content.category ?? "Unknown" }, { label: "Screen name", value: content.screenName ?? content.title }];
     if (fetched || fromCache) evidence.push({ label: "App-sent signal", value: content.contentSignal ?? "Unavailable" });
@@ -42,10 +40,10 @@ export function collectSignals(settings: PipelineSettings, brands: Brand[], plan
     if (fetched || fromCache) evidence.push({ label: "Publisher signals", value: content.publisherSignals?.join(", ") ?? "Domain category only" });
   } else {
     evidence = [{ label: "URL words", value: content.url.split("/").slice(3).join(" ").replaceAll("-", " ") }, { label: "Headline", value: content.title }];
-    if (fetched || fromCache) evidence.push({ label: "Text", value: content.text.join(" ") });
+    if ((fetched || fromCache) && !settings.integrationToggles.hidePageText) evidence.push({ label: "Text", value: content.text.join(" ") });
   }
   const toneReady = has("fast-3");
-  const evaluated = entry ? runDecision({ ...settings, entry, brands }) : null;
+  const evaluated = plan?.decision ?? null;
   const tier = card ? riskTier(card) : "Safe";
   const blockedBrandIds = evaluated?.suitability.filter(brand => !brand.allowed && !evaluated.suitability.some(item => item.brandId === brand.brandId && item.allowed)).map(brand => brand.brandId) ?? [];
   const notFor = [...new Set(blockedBrandIds.flatMap(id => { const brand = brands.find(brand => brand.id === id); return brand ? [brand.industry] : []; }))];
@@ -54,10 +52,10 @@ export function collectSignals(settings: PipelineSettings, brands: Brand[], plan
   const tags = evaluated?.card.moments ?? [];
 
   return {
-    topic: { ready, values: ready ? card?.topics ?? [] : [], source: (fetched || fromCache) ? source : initialSource, evidence: ready ? evidence : [] },
-    tone: { ready: toneReady, mood: card?.sentiment ?? (toneReady ? content.sentiment ?? "neutral" : "pending"), tier, notFor, blockedBrandIds, source },
-    contentType: { ready: Boolean(fromCache || fetched || has("fast-6")), value: contentType, source },
-    moment: { ready: has("fast-4"), source: "from moment controls", tags, values: [{ label: "Weather", value: settings.integrationToggles.weatherFeedDown ? "Unavailable" : controls.weather }, { label: "Time", value: controls.time }, { label: "Live match", value: controls.liveMatch ? "On" : "Off" }, { label: "City", value: controls.city }] },
+    topic: { ready, values: ready ? card?.topics ?? [] : [], source: card?.attributes?.provenance.topic.source ?? ((fetched || fromCache) ? source : initialSource), evidence: ready ? evidence : [] },
+    tone: { ready: toneReady, mood: card?.sentiment ?? (toneReady ? content.sentiment ?? "neutral" : "pending"), tier, notFor, blockedBrandIds, source: card?.attributes?.provenance.riskTier.source ?? source },
+    contentType: { ready: Boolean(fromCache || fetched || has("fast-6")), value: contentType, source: card?.attributes?.provenance.contentType.source ?? source },
+    moment: { ready: has("fast-4"), source: card?.attributes?.provenance.weather.source ?? "from moment controls", tags, values: [{ label: "Weather", value: card?.attributes?.provenance.weather.status === "missing" ? "Unavailable" : controls.weather }, { label: "Time", value: controls.time }, { label: "Live match", value: controls.liveMatch ? "On" : "Off" }, { label: "City", value: controls.city }] },
     card,
     premiumAllowed: Boolean(card?.premiumLabels && qualityScore >= 0.6),
     qualityScore,

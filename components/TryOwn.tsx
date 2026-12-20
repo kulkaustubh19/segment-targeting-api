@@ -44,7 +44,7 @@ export default function TryOwn({disabled,channel:activeChannel,onReady,onBusy,on
    if(!response.ok)throw new Error(typeof data.error==="string"?data.error:"Could not analyse this content.");
    const parsed=validateUnderstanding(data);
    if(!parsed||!["gemini","simulated"].includes(data.source)||!["fetched","blocked","not_applicable"].includes(data.fetchStatus))throw new Error("The service returned an unreadable card. Please retry.");
-   const output:UnderstandingResult={...parsed,source:data.source,model:typeof data.model==="string"?data.model:null,fallbackModel:data.fallbackModel===true,fetchStatus:data.fetchStatus,title:typeof data.title==="string"?data.title:undefined,url:typeof data.url==="string"?data.url:undefined};
+   const output:UnderstandingResult={...parsed,source:data.source,model:typeof data.model==="string"?data.model:null,fallbackModel:data.fallbackModel===true,pageLanguage:typeof data.pageLanguage === "string" ? data.pageLanguage : undefined,fetchStatus:data.fetchStatus,title:typeof data.title==="string"?data.title:undefined,url:typeof data.url==="string"?data.url:undefined};
    setResult(output);onReady(output,channel,typeof data.excerpt === "string" ? data.excerpt.slice(0,3000) : undefined);
   }catch(error){if(token===generation.current)setError(abort.signal.aborted?"Analysis timed out. Please retry; your previous result is safe.":error instanceof Error?error.message:"Service unavailable. Please retry.");}
   finally{clearTimeout(timer);if(token===generation.current){setWorking(false);onBusy(false);}}

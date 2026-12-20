@@ -53,17 +53,17 @@ function meta(html:string,key:string) {
 }
 export async function fetchPage(raw:string,deadline:number) {
  let url=checkedURL(raw);const original=url.href;
- const fetchDeadline=Math.min(deadline,Date.now()+5000);let ogTitle="";
+ const fetchDeadline=Math.min(deadline,Date.now()+5000);let ogTitle="",pageLanguage:string|undefined;
  try {
   for(let redirects=0;redirects<=2;redirects++) {
    const response=await fetchOnce(url,fetchDeadline);
    if([301,302,303,307,308].includes(response.status)) {if(redirects===2||!response.location)throw new Error("Too many redirects");url=checkedURL(new URL(response.location,url).href);continue;}
-   const html=response.html;ogTitle=meta(html,"og:title");
+   const html=response.html;pageLanguage=html.match(/<html\b[^>]*\blang=["']([a-zA-Z-]{2,20})["']/i)?.[1];ogTitle=meta(html,"og:title");
    const withoutNoise=html.replace(/<(script|style|nav|noscript|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi," ");
    const main=withoutNoise.match(/<(?:main|article)\b[^>]*>([\s\S]*?)<\/(?:main|article)>/i)?.[1]??withoutNoise;
    const paragraphs=(main.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi)??[]).map(plain).filter(p=>p.length>25).join(" ");
    const blocked=response.status<200||response.status>=300||/"isAccessibleForFree"\s*:\s*(?:false|"false")/i.test(html)||/captcha|access denied|enable javascript|subscribe to (?:read|continue)|sign in to continue/i.test(plain(main))||paragraphs.length<80;
-   if(blocked)return {url:original,title:ogTitle||new URL(original).hostname,text:[new URL(original).hostname,new URL(original).pathname.replace(/[-_/]/g," "),ogTitle].join(" ").slice(0,3000),fetchStatus:"blocked" as const};
+   if(blocked)return {pageLanguage,url:original,title:ogTitle||new URL(original).hostname,text:[new URL(original).hostname,new URL(original).pathname.replace(/[-_/]/g," "),ogTitle].join(" ").slice(0,3000),fetchStatus:"blocked" as const};
    const title=ogTitle||plain(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]??"");
    const h1=plain(main.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]??"");
    return {url:original,title:title||new URL(original).hostname,text:[title,meta(html,"og:description"),h1,paragraphs].filter(Boolean).join("\n").slice(0,3000),fetchStatus:"fetched" as const};

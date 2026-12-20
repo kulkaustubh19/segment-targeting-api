@@ -16,10 +16,10 @@ export async function POST(request:Request) {
   if([body.text!==undefined,body.url!==undefined,body.frames!==undefined].filter(Boolean).length!==1)throw new InputError("Send text, a link, or four frames.");
   const title=textInput(body.title,"Title"),transcript=textInput(body.transcript,"Transcript");
   if (title.length + transcript.length + (typeof body.text === "string" ? body.text.length : typeof body.url === "string" ? body.url.length : 0) > 3000) throw new InputError("Keep text inputs under 3,000 characters together.");
-  let frames:string[]=[],text="",url:string|undefined,pageTitle:string|undefined,fetchStatus:"fetched"|"blocked"|"not_applicable"="not_applicable";
+  let frames:string[]=[],text="",url:string|undefined,pageTitle:string|undefined,pageLanguage:string|undefined,fetchStatus:"fetched"|"blocked"|"not_applicable"="not_applicable";
   const withFrames=body.frames!==undefined,deadline=started+(withFrames?15000:8000);
   limitGemini(request);
-  if(body.url!==undefined) {const page=await fetchPage(textInput(body.url,"Link",true),deadline-300);text=page.text;url=page.url;pageTitle=page.title;fetchStatus=page.fetchStatus;}
+  if(body.url!==undefined) {const page=await fetchPage(textInput(body.url,"Link",true),deadline-300);text=page.text;url=page.url;pageTitle=page.title;pageLanguage=page.pageLanguage;fetchStatus=page.fetchStatus;}
   else if(body.text!==undefined)text=textInput(body.text,"Text",true);
   else {
    if(!Array.isArray(body.frames)||body.frames.length!==4||channel!=="video")throw new InputError("Choose a clip with four JPEG preview frames.");
@@ -37,6 +37,6 @@ export async function POST(request:Request) {
   const result=await generateJson(prompt,validateUnderstanding,()=>classify(text,channel),deadline,frames);
   if(fetchStatus==="blocked") {result.data.confidence=Math.min(0.4,result.data.confidence);result.data.qualityScore=Math.min(40,result.data.qualityScore);}
   if(withFrames&&result.source==="simulated") {result.data.confidence=Math.min(0.3,result.data.confidence);if(!text.trim()){result.data.topic=null;result.data.riskTier=null;result.data.audienceAge=null;result.data.mood=null;result.data.summary="AI unavailable; frames were not analysed.";}}
-  return Response.json({...result.data,fetchStatus,source:result.source,model:result.model,fallbackModel:result.fallbackModel,...(url?{url}:{}),excerpt: text.slice(0,3000), title:pageTitle||title||text.split("\n")[0]?.slice(0,110)||"Your clip"},{headers:{"Cache-Control":"no-store"}});
+  return Response.json({...result.data,fetchStatus,source:result.source,model:result.model,fallbackModel:result.fallbackModel,...(pageLanguage?{pageLanguage}:{}),...(url?{url}:{}),excerpt: text.slice(0,3000), title:pageTitle||title||text.split("\n")[0]?.slice(0,110)||"Your clip"},{headers:{"Cache-Control":"no-store"}});
  }catch(error){return errorResponse(error);}
 }

@@ -4,7 +4,7 @@ import { runDecision } from "./decision";
 import type { PipelineSettings } from "./pipeline";
 import type { MetricBucket, Mode } from "./data";
 
-export const trafficScenarioIds = ["cricket-rain", "cricket-clear", "injury", "accident", "health-eu", "breaking", "idiom"];
+export const trafficScenarioIds = ["cricket-rain", "accident", "idiom", "breaking", "health-eu", "kids", "recipe"];
 export const trafficScenarios = trafficScenarioIds.map(id => testScenarios.find(item => item.id === id)!);
 export type Assumptions = { mix: number[]; moment: number; tone: number; topic: number; generic: number; conversion: number; readCost: number; daily: number; correct: number };
 export const defaultAssumptions: Assumptions = { mix: [20,10,15,15,10,15,15], moment: 3, tone: 1.8, topic: 1.2, generic: 0.6, conversion: 4, readCost: 0.00024, daily: 100000000, correct: 188 };
@@ -35,7 +35,7 @@ export function trafficReport(settings: Omit<PipelineSettings,"inputs"|"mode">, 
     lookupMs+=(plan.steps.find(step=>step.id==="fast-1")?.ms ?? 0)*requests;
     lowQuality+=Number(plan.fastEntry.qualityScore<0.4)*requests;
     timeouts+=Number(plan.fastMs>100)*requests;
-    const truth=runDecision({ inputs, entry:{...plan.fastEntry,card:{...contentCard(content),confidence:1},qualityScore:content.qualityScore??1},deals:settings.deals,brands:settings.brands,publisherControls:settings.publisherControls,integrationToggles:settings.integrationToggles,mode:"enhanced" });
+    const truth=runDecision({ now, inputs, entry:{...plan.fastEntry,card:{...contentCard(content),confidence:1},qualityScore:content.qualityScore??1},deals:settings.deals,brands:settings.brands,publisherControls:settings.publisherControls,integrationToggles:settings.integrationToggles,mode:"enhanced" });
     const baselineBlock=Boolean(run.baseline.decision.baselineInfo?.blockedKeyword);
     (["baseline","enhanced"] as const).forEach(mode=>{
       const current=mode==="baseline"?run.baseline:run.enhanced;

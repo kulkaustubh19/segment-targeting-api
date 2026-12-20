@@ -155,7 +155,7 @@ export function ContextProvider({ children }: { children: ReactNode }) {
     addChange("Publisher controls updated", "publisher");
   }
   function setMode(next: Mode) { setModeState(next); addChange("Mode changed", next); }
-  const resetFailureModes = useCallback(() => setIntegrationToggles(previous => ({ ...previous, contextSlow: false, killSwitch: false, weatherFeedDown: false })), []);
+  const resetFailureModes = useCallback(() => setIntegrationToggles(previous => ({ ...previous, contextSlow: false, killSwitch: false, weatherFeedDown: false, hidePageText: false, noWeatherData: false, noTranscript: false })), []);
   function updateIntegrationToggles(changes: Partial<IntegrationToggles>) {
     setIntegrationToggles(previous => ({ ...previous, ...changes }));
     addChange("Integration toggles updated", Object.keys(changes).join(", "));

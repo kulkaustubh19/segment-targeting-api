@@ -1,7 +1,7 @@
 export type Rules = { avoid: string[]; maxRisk: number; avoidMoods: string[] };
 export const industries = ["Food delivery", "Grocery", "Energy drink", "Alcohol", "Airline", "Kids snacks", "Kids learning", "Health app", "News", "Merchandise"] as const;
 export const avoidOptions = ["alcohol", "violence", "accident", "crash", "injury", "sensitive_health", "children", "aviation_incident", "disaster", "medical_claims", "driving", "food_poisoning", "negative_tone", "family"];
-export const topicOptions = ["sports", "cricket", "football", "food", "recipes", "family", "entertainment", "travel", "health", "wellness", "fitness", "finance", "investing", "gardening", "gaming"];
+export const topicOptions = ["sports", "cricket", "football", "food", "recipes", "family", "entertainment", "travel", "health", "wellness", "fitness", "finance", "investing", "gardening", "gaming", "news", "merchandise"];
 export const momentOptions = ["rainy_evening", "match_night", "snow_day", "meal_time", "live_match", "celebration", "festival", "weekend_cooking", "trip_planning", "family_outing", "hot_day"];
 export const moodOptions = ["positive", "neutral", "negative"];
 export const normalize = (text: string) => text.trim().toLowerCase().replace(/\s+/g, "_");

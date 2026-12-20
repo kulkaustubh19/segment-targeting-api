@@ -8,6 +8,9 @@ import SimulatedTag from "./SimulatedTag";
 import IntegrationApiInspector from "./IntegrationApiInspector";
 
 const controls = [
+  { key: "hidePageText", label: "Hide page text (headline only)" },
+  { key: "noWeatherData", label: "No weather data" },
+  { key: "noTranscript", label: "No transcript" },
   { key: "contextSlow", label: "Context service slow (>10 ms)" },
   { key: "killSwitch", label: "Kill switch: context off" },
 ] as const;

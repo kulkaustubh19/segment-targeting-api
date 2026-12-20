@@ -49,7 +49,7 @@ export const contentPresets: ContentPreset[] = [
   preset({ id: "travel-app", channel: "app", label: "Travel booking app", url: "app://tripfinder/search-results", title: "Travel booking app", category: "Travel", screenName: "Flight search", contentSignal: "travel, flights, booking intent", text: ["Find your next flight", "Compare destinations for a weekend away.", "App signal: travel, flights, booking intent."], traffic: "Medium", topics: ["travel"], safetyTags: [], risk: 0.03, sentiment: "neutral" }),
 ];
 
-export type SimulatorInputs = { channel: Channel; contentId: string; moment: MomentControls; customText: string; momentsEnabled?: boolean; liveContent?: ContentPreset; liveWeather?: import("./understanding").LiveWeather; useLiveWeather?: boolean; weatherUnavailable?: boolean };
+export type SimulatorInputs = { channel: Channel; contentId: string; moment: MomentControls; customText: string; momentsEnabled?: boolean; liveContent?: ContentPreset; liveWeather?: import("./understanding").LiveWeather; useLiveWeather?: boolean; weatherUnavailable?: boolean; manualWeatherAvailable?: boolean };
 export const initialSimulatorInputs: SimulatorInputs = { channel: "web", contentId: "cricket-live", moment: defaultMoment, customText: "", momentsEnabled: true };
 type ScenarioShortcut = { id: string; label: string; channel: Channel; contentId: string; moment: MomentControls };
 function shortcut(id: string, label: string, contentId: string, moment: Partial<MomentControls> = {}, channel: Channel = "web"): ScenarioShortcut {
@@ -93,6 +93,7 @@ export function momentTags(content: ContentPreset, controls: MomentControls): st
   if (content.topics.includes("travel")) tags.push("trip_planning");
   if (content.safetyTags.includes("children")) tags.push("family_outing");
   if (content.sentiment === "positive" && /wins|victory|जीता/i.test(content.title)) tags.push("celebration");
+  if (content.sentiment === "positive" && /world cup|विश्व कप/i.test(content.title) && /wins|victory|जीता/i.test(content.title)) tags.push("world_cup_win");
   if (/festival/i.test(content.title + content.text.join(" "))) tags.push("festival");
   if (/weekend/i.test(content.title) && content.topics.includes("food")) tags.push("weekend_cooking");
   return tags;

@@ -7,8 +7,8 @@ export type Understanding = {
   occasion: string | null; localRelevance: string | null; language: string | null;
   qualityScore: number; summary: string | null; confidence: number;
 };
-export type UnderstandingResult = Understanding & { fetchStatus: "fetched" | "blocked" | "not_applicable"; source: "gemini" | "simulated"; model: string | null; fallbackModel: boolean; title?: string; url?: string };
-export type LiveWeather = { weather: "Rain" | "Snow" | "Clear" | "Hot"; tempC: number; localTime: string; timeOfDay: "Morning" | "Evening" | "Night"; updatedAt: string };
+export type UnderstandingResult = Understanding & { fetchStatus: "fetched" | "blocked" | "not_applicable"; source: "gemini" | "simulated"; model: string | null; fallbackModel: boolean; pageLanguage?: string; title?: string; url?: string };
+export type LiveWeather = { source?: "live" | "last_known"; weather: "Rain" | "Snow" | "Clear" | "Hot"; tempC: number; localTime: string; timeOfDay: "Morning" | "Evening" | "Night"; updatedAt: string };
 const nullableString = (v: unknown) => v === null || typeof v === "string" && v.length <= 3000;
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 30 && v.every(s => typeof s === "string" && s.length <= 200);
 const oneOf = (v: unknown, values: string[]) => v === null || typeof v === "string" && values.includes(v);

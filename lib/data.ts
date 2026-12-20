@@ -12,10 +12,14 @@ export type Brand = {
 
 // Risk and quality use a 0–1 scale. All prices are fictional USD CPMs.
 export const initialBrands: Brand[] = [
+  { id: "freshcart", name: "FreshCart", industry: "Grocery", avoid: ["violence", "sensitive_health"], maxRisk: 0.3, wantedTopics: ["food", "recipes"], wantedMoments: ["rainy_evening", "meal_time"], bid: 2.8 },
+  { id: "fanstore", name: "FanStore", industry: "Merchandise", avoid: ["violence", "negative_tone", "sensitive_health"], maxRisk: 0.25, wantedTopics: ["sports", "merchandise"], wantedMoments: ["celebration", "world_cup_win"], bid: 3.3 },
+  { id: "dailybrief", name: "DailyBrief", industry: "News", avoid: ["violence", "sensitive_health"], maxRisk: 0.5, wantedTopics: ["sports", "finance", "news"], wantedMoments: [], bid: 0.9 },
+  { id: "littlereaders", name: "LittleReaders", industry: "Kids learning", avoid: ["alcohol", "violence", "sensitive_health"], maxRisk: 0.2, wantedTopics: ["family", "entertainment"], wantedMoments: ["family_outing", "story_time"], bid: 2.6 },
   { id: "snackbox", name: "SnackBox", industry: "Kids snacks", avoid: ["alcohol", "violence", "sensitive_health"], maxRisk: 0.2, wantedTopics: ["family", "food"], wantedMoments: ["family_outing", "snack_break"], bid: 2.4 },
   { id: "flyhigh", name: "FlyHigh", industry: "Airline", avoid: ["aviation_incident", "disaster"], maxRisk: 0.3, wantedTopics: ["travel"], wantedMoments: ["trip_planning", "weekend_escape"], bid: 4.8 },
   { id: "quickbite", name: "QuickBite", industry: "Food delivery", avoid: ["food_poisoning", "violence", "negative_tone"], maxRisk: 0.3, wantedTopics: ["food", "sports"], wantedMoments: ["meal_time", "match_night", "rainy_evening", "snow_day"], bid: 3.2 },
-  { id: "powerup", name: "PowerUp", industry: "Energy drink", avoid: ["children", "sensitive_health", "negative_tone"], maxRisk: 0.25, wantedTopics: ["sports", "gaming"], wantedMoments: ["match_night", "workout"], bid: 3.6 },
+  { id: "powerup", name: "PowerUp", industry: "Energy drink", avoid: ["children", "sensitive_health", "negative_tone"], maxRisk: 0.25, wantedTopics: ["sports", "gaming"], wantedMoments: ["match_night", "workout", "celebration"], bid: 3.6 },
   { id: "brewhouse", name: "BrewHouse", industry: "Alcohol", avoid: ["children", "family", "sensitive_health", "driving"], maxRisk: 0.15, wantedTopics: ["food", "entertainment"], wantedMoments: ["adult_dining"], bid: 4.2 },
   { id: "careplus", name: "CarePlus", industry: "Health app", avoid: ["medical_claims", "sensitive_health"], maxRisk: 0.45, wantedTopics: ["wellness", "fitness", "sports"], wantedMoments: ["healthy_routine", "workout"], bid: 2.8 },
 ];
@@ -46,6 +50,7 @@ export const initialDeals: Deal[] = initialBrands.map(brand => ({
 }));
 
 export type ContextCard = {
+  attributes?: import("./attributes").AttributeBundle;
   url: string;
   title: string;
   topics: string[];
@@ -54,6 +59,7 @@ export type ContextCard = {
   risk: number;
   understanding?: import("./understanding").UnderstandingResult;
   sentiment?: "positive" | "negative" | "neutral";
+  pageLanguage?: string;
   language?: string;
   confidence?: number;
   premiumLabels?: boolean;
@@ -88,8 +94,8 @@ export const scenarios: TestScenario[] = [
   { id: "wellness", label: "Healthy routine", url: "https://everyday.example/morning-walk", title: "Build a simple morning walking routine", excerpt: "Start with small goals and make a little time for movement each morning.", topics: ["wellness", "fitness"], moments: ["healthy_routine", "workout"], safetyTags: [], risk: 0.05 },
 ];
 
-export type IntegrationToggles = { contextSlow: boolean; aiUnavailable: boolean; killSwitch: boolean; weatherFeedDown: boolean };
-export const initialIntegrationToggles: IntegrationToggles = { contextSlow: false, aiUnavailable: false, killSwitch: false, weatherFeedDown: false };
+export type IntegrationToggles = { contextSlow: boolean; aiUnavailable: boolean; killSwitch: boolean; weatherFeedDown: boolean; hidePageText: boolean; noWeatherData: boolean; noTranscript: boolean };
+export const initialIntegrationToggles: IntegrationToggles = { contextSlow: false, aiUnavailable: false, killSwitch: false, weatherFeedDown: false, hidePageText: false, noWeatherData: false, noTranscript: false };
 export type PublisherControls = { contextualEnabled: boolean; allowAlcohol: boolean; blockedBrandIds: string[]; blockedTopics: string[]; blockedCategories?: string[]; shareTopics: boolean; shareTone: boolean; shareContentType: boolean; shareMoment: boolean; shareHealth: boolean; allowMomentDeals: boolean };
 export const initialPublisherControls: PublisherControls = { contextualEnabled: true, allowAlcohol: false, blockedBrandIds: [], blockedTopics: [], shareTopics: true, shareTone: true, shareContentType: true, shareMoment: true, shareHealth: true, allowMomentDeals: true };
 export type DeepPathJob = { id: string; url: string; reason: "slow_context" | "ai_unavailable" | "cache_miss" | "expired_card"; queuedAt: number; status: "pending" | "completed" };

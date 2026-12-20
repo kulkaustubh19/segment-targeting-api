@@ -13,7 +13,7 @@ export default function ContextCardTools({ entry, card, disabled }: { entry: Cac
   const [suggested, setSuggested] = useState("");
   const [reason, setReason] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const score = Math.round(Math.max(0, Math.min(1, entry.qualityScore)) * 100);
+  const score = Math.round(Math.max(0, Math.min(1, (card.attributes ? card.attributes.qualityScore / 100 : entry.qualityScore))) * 100);
   const pending = store.labelCorrectionQueue.filter(item => item.url === card.url && item.status === "pending");
   return <div className="space-y-3 border-t border-slate-100 pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><span className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold ${score < 60 ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-800"}`}>Quality score {score}/100</span><button type="button" disabled={disabled} aria-expanded={open} aria-label="Report wrong label" title="Report wrong label" className="grid size-8 place-items-center rounded-lg text-indigo-700 hover:bg-indigo-50" onClick={() => { setOpen(!open); setSubmitted(false); }}><Flag size={15} aria-hidden /></button></div>
