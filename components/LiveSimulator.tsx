@@ -21,6 +21,8 @@ import ExtraSignals from "./ExtraSignals";
 import ContextCardTools from "./ContextCardTools";
 import AdCreative from "./AdCreative";
 import { creativeFor, type CreativeFormat } from "@/lib/creatives";
+import AIReadPanel from "./AIReadPanel";
+import { readResultToUnderstanding } from "@/lib/pageRead";
 import TryOwn from "./TryOwn";
 import LiveWeatherControl from "./LiveWeatherControl";
 import AIBadge from "./AIBadge";
@@ -65,7 +67,7 @@ export default function LiveSimulator() {
     reset(); setShortcutId(id);
     store.setSimulatorInputs({ ...inputs, channel: scenario.channel, contentId: scenario.contentId, useLiveWeather: false, liveWeather: undefined, weatherUnavailable: false, moment: { ...scenario.moment }, momentsEnabled: enableMoments ? true : inputs.momentsEnabled });
     const selectedContent = contentPresets.find(item => item.id === scenario.contentId)!;
-    if (selectedContent.isNew) store.invalidateCache(selectedContent.url);
+    if (selectedContent.isNew && !store.cache[selectedContent.url]?.card.understanding?.labelsSource) store.invalidateCache(selectedContent.url);
   }
 
   const advance = useCallback(() => {
@@ -123,7 +125,7 @@ export default function LiveSimulator() {
     setClicked(true);
   }
 
-  const displayedAd = finished && plan && displayedWinner && displayedDecision ? <div key={impressionId.current + ":" + (selectedRow?.id ?? "full")} className="ad-placement flex-col gap-2" aria-label="Served ad" aria-live="polite">{displayedDecision.savedDemoLabels && <span className="mb-2 inline-block rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900" title="Saved, simulated label assessments keep the seven web examples stable.">Saved demo labels</span>}<AdCreative data={creativeFor(displayedWinner, displayedDecision.loggedCard, creativeFormat)} onClick={selectedRow ? undefined : clickAd} clicked={selectedRow ? false : clicked} preview={Boolean(selectedRow)} />{displayedDecision.safetyNote && <p className="mt-3 text-xs font-semibold text-amber-900">{displayedDecision.safetyNote}</p>}</div> : undefined;
+  const displayedAd = finished && plan && displayedWinner && displayedDecision ? <div key={impressionId.current + ":" + (selectedRow?.id ?? "full")} className="ad-placement flex-col gap-2" aria-label="Served ad" aria-live="polite"><span className="mb-2 inline-block rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">{displayedDecision.savedDemoLabels ? "Labels: Saved demo" : displayedDecision.card.understanding?.source === "gemini" ? "Labels: Live AI" : displayedDecision.baselineInfo ? "Labels: Basic context" : "Labels: Quick estimate"}</span><AdCreative data={creativeFor(displayedWinner, displayedDecision.loggedCard, creativeFormat)} onClick={selectedRow ? undefined : clickAd} clicked={selectedRow ? false : clicked} preview={Boolean(selectedRow)} />{displayedDecision.safetyNote && <p className="mt-3 text-xs font-semibold text-amber-900">{displayedDecision.safetyNote}</p>}</div> : undefined;
   const basicAd = finished && run ? <div key={impressionId.current + ":basic"} className="ad-placement" aria-label="Basic contextual ad"><AdCreative data={creativeFor(run.baseline.winner, run.baseline.decision.loggedCard, creativeFormat)} preview /></div> : undefined;
 
   return <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
@@ -148,6 +150,19 @@ export default function LiveSimulator() {
       <section className="min-w-0" aria-label="Context layer preview"><h3 className="mb-3 text-sm font-bold text-indigo-800">With context layer</h3><SimulatorPreview content={content} ad={displayedAd} baseline={baselineActive} /></section>
     </div>
     <ModeComparison run={run} finished={finished} />
+    <AIReadPanel initialDemoId={content.id} disabled={busy} onBusy={setAnalysing} onCall={(request, response, status, latency) => store.recordApiCall(mockCall("POST", "/api/understand", request, response, status, latency))} onUse={(result, pageText) => {
+      reset();
+      const prepared = liveInput(readResultToUnderstanding(result), "web", pageText);
+      prepared.entry.cachedAt = result.cachedAt; prepared.entry.ttl = result.ttlMs;
+      // A reviewed saved card is cached too; it never invokes AI during an auction.
+      prepared.entry.source = result.source === "quick_estimate" ? "quick_guess" : "deep_path";
+      const demo = testScenarios.find(item => item.id === result.demoId);
+      const nextInputs: SimulatorInputs = { ...inputs, channel: "web", contentId: demo?.id ?? "live", liveContent: prepared.content, customText: "", ...(demo && demo.id !== inputs.contentId ? { moment: { ...demo.moment }, useLiveWeather: false, liveWeather: undefined, weatherUnavailable: false } : {}) };
+      const cache = { ...store.cache, [prepared.entry.card.url]: prepared.entry };
+      const nextRun = buildComparison({ liveComparison: true, inputs: nextInputs, cache, brands: store.brands, deals: store.deals, publisherControls: store.publisherControls, mode: "enhanced", integrationToggles: store.integrationToggles });
+      store.putCache(prepared.entry); store.setSimulatorInputs(nextInputs); setShortcutId(demo?.id ?? "");
+      impressionId.current = crypto.randomUUID(); setRun(nextRun); setRevealed(0); setPlaying(true);
+    }} />
     <DataPipeline run={run} revealed={revealed} playing={playing} contextSignals={contextSignals} />
     <IntegrationMap plan={plan} revealed={revealedSteps} playing={busy} finished={finished} activeStep={run?.frames[revealed - 1]?.enhancedSteps.at(-1)} baseline={baselineActive} toggles={store.integrationToggles} onToggle={(key, value) => { reset(); store.updateIntegrationToggles({ [key]: value }); }}>
       <PublisherControls controls={store.publisherControls} disabled={busy} onChange={changes => { reset(); store.updatePublisherControls(changes); store.recordApiCall(mockCall("PATCH", "/publisher/controls", changes, { ...store.publisherControls, ...changes })); }} />

@@ -1,8 +1,8 @@
 "use client";
 import { useState,type CSSProperties } from "react";
-import { ArrowUpRight,Basket,BookOpen,Beer,Coffee,Info,Leaf,Newspaper,Plane,Shirt,ShoppingBag,Smartphone,Telescope,PlayCircle,Zap,type LucideIcon } from "lucide-react";
+import { ArrowUpRight,ShoppingBasket,BookOpen,Beer,Coffee,Info,Leaf,Newspaper,Plane,Shirt,ShoppingBag,Smartphone,Telescope,PlayCircle,Zap,type LucideIcon } from "lucide-react";
 import type { CreativeData,CreativeFormat,CreativeIcon } from "@/lib/creatives";
-const icons:Record<CreativeIcon,LucideIcon>={play:PlayCircle,basket:Basket,tea:Coffee,shirt:Shirt,news:Newspaper,plane:Plane,book:BookOpen,energy:Zap,brew:Beer,telescope:Telescope,phone:Smartphone,shopping:ShoppingBag,pages:Leaf};
+const icons:Record<CreativeIcon,LucideIcon>={play:PlayCircle,basket:ShoppingBasket,tea:Coffee,shirt:Shirt,news:Newspaper,plane:Plane,book:BookOpen,energy:Zap,brew:Beer,telescope:Telescope,phone:Smartphone,shopping:ShoppingBag,pages:Leaf};
 export default function AdCreative({data,format=data.format,onClick,clicked=false,preview=false}:{data:CreativeData;format?:CreativeFormat;onClick?:()=>void;clicked?:boolean;preview?:boolean}){
  const [why,setWhy]=useState(false),Icon=icons[data.icon];const compact=format!=="display";
  const style={"--ad-paper":data.colours.paper,"--ad-ink":data.colours.ink,"--ad-accent":data.colours.accent,"--ad-on-accent":data.colours.onAccent} as CSSProperties;

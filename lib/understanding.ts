@@ -7,7 +7,7 @@ export type Understanding = {
   occasion: string | null; localRelevance: string | null; language: string | null;
   qualityScore: number; summary: string | null; confidence: number;
 };
-export type UnderstandingResult = Understanding & { fetchStatus: "fetched" | "blocked" | "not_applicable"; source: "gemini" | "simulated"; model: string | null; fallbackModel: boolean; pageLanguage?: string; title?: string; url?: string };
+export type UnderstandingResult = Understanding & { pageLabels?: import("./pageRead").PageLabels; labelsSource?: "live_ai" | "saved_demo" | "quick_estimate"; fetchStatus: "fetched" | "blocked" | "not_applicable"; source: "gemini" | "simulated"; model: string | null; fallbackModel: boolean; pageLanguage?: string; title?: string; url?: string };
 export type LiveWeather = { source?: "live" | "last_known"; weather: "Rain" | "Snow" | "Clear" | "Hot"; tempC: number; localTime: string; timeOfDay: "Morning" | "Evening" | "Night"; updatedAt: string };
 const nullableString = (v: unknown) => v === null || typeof v === "string" && v.length <= 3000;
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 30 && v.every(s => typeof s === "string" && s.length <= 200);
