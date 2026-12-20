@@ -1,3 +1,4 @@
+import { runDemoDecision } from "./demoBidding";
 import { resolveAttributes } from "./attributes";
 import { creativeFor } from "./creatives";
 import { scoreFit } from "./scoring";
@@ -15,11 +16,11 @@ export type Suitability = {
 };
 export type AuctionBid = {
   id: string; brandId: string | null; name: string; source: "Media.net demand" | "Programmatic buyers" | "Publisher";
-  adCategory?: string; filterReason?: string; dealId?: string; floorPrice?: number; baseBid: number; fitScore?: number; rankingScore?: number; finalBid: number; copy: string; why: string; monetised: boolean;
+  creativeVariant?: { headline: string; subline: string; matched: string[]; cta?: string }; adCategory?: string; filterReason?: string; dealId?: string; floorPrice?: number; baseBid: number; fitScore?: number; rankingScore?: number; finalBid: number; copy: string; why: string; monetised: boolean;
 };
 export type DecisionContext = {
   inputs: SimulatorInputs; entry: CacheEntry; deals: Deal[]; publisherControls: PublisherControls;
-  mode: Mode; integrationToggles: IntegrationToggles; brands?: Brand[]; precision?: number; now?: number;
+  mode: Mode; integrationToggles: IntegrationToggles; brands?: Brand[]; precision?: number; now?: number; liveComparison?: boolean;
 };
 export type IllustrativeBidRequest = {
   bcat?: string[]; illustrative: true; id: string; channel: string;
@@ -33,6 +34,7 @@ export type Decision = {
   card: ContextCard; loggedCard: ContextCard; riskTier: RiskTier; sensitiveWithheld: boolean;
   premiumLabels: boolean; suitability: Suitability[]; bidRequest: IllustrativeBidRequest; dealId: string | null;
   droppedBids?: AuctionBid[]; mediaNetBids: AuctionBid[]; programmaticBids: AuctionBid[]; winner: AuctionBid;
+  fallbackLabels?: boolean; demoBidding?: { baselineWinnerFit: number; enhancedWinnerFit: number; baselineProtected: boolean };
   resultBadge: string; servedMode: Mode; publisherControlApplied?: boolean;
   baselineInfo?: { category: string; source: string; scannedText: string; blockedKeyword: string | null; assumptions: string[] };
 };
@@ -72,6 +74,9 @@ function creative(brandId: string, card: ContextCard, moments: string[]) {
 }
 
 export function runDecision(context: DecisionContext): Decision {
+  return context.liveComparison && context.mode === "enhanced" ? runDemoDecision(context, decideCurrent, baselineDecision) : decideCurrent(context);
+}
+function decideCurrent(context: DecisionContext): Decision {
   if (context.mode === "baseline") return baselineDecision(context);
   const { inputs, entry, deals, publisherControls: publisher, mode, integrationToggles: toggles } = context;
   const brands = context.brands ?? initialBrands;
@@ -111,7 +116,7 @@ export function runDecision(context: DecisionContext): Decision {
     const brand = brands.find(item => item.id === deal.brandId)!;
     const checks: Suitability["checks"] = [];
     const utilityHouse = brand.id === "dailybrief" && !deal.curated && (hazard || sensitiveWithheld);
-    const platformReason = hazard && !utilityHouse ? "unsafe content never monetised" : !enabled ? "publisher targeting disabled" : publisher.blockedCategories?.includes(brand.industry) ? "publisher blocked ad category" : publisher.blockedBrandIds.includes(brand.id) ? "publisher blocked brand" : publisher.blockedTopics.some(topic => card.topics.includes(topic)) ? "publisher blocked topic" : lowQuality && !utilityHouse ? "low quality: no premium labels" : deal.curated && (!premiumLabels || !canTopic || deal.wantedMoments.length > 0 && !publisher.allowMomentDeals) ? "premium deal labels unavailable" : null;
+    const platformReason = hazard && !utilityHouse ? "unsafe content never monetised" : !enabled ? "publisher targeting disabled" : publisher.blockedCategories?.includes(brand.industry) ? "publisher blocked ad category" : publisher.blockedBrandIds.includes(brand.id) ? "publisher blocked brand" : publisher.blockedTopics.some(topic => card.topics.includes(topic)) ? "publisher blocked topic" : lowQuality && !utilityHouse && (!context.liveComparison || deal.curated) ? "low quality: no premium labels" : deal.curated && (!premiumLabels || !canTopic || deal.wantedMoments.length > 0 && !publisher.allowMomentDeals) ? "premium deal labels unavailable" : null;
     checks.push({ layer: "Platform", allowed: !platformReason, reason: platformReason ?? (sensitiveWithheld ? "sensitive label withheld" : "content permitted") });
     let industryReason: string | null = null;
     if (/alcohol|food delivery|energy drink/i.test(brand.industry) && (card.safetyTags.includes("children") || card.topics.some(topic => ["family", "health", "wellness", "fitness"].includes(topic)) || sensitive)) industryReason = "alcohol or junk food excluded from kids/health";
@@ -132,7 +137,7 @@ export function runDecision(context: DecisionContext): Decision {
     const ageUncertain = attributes.provenance.audienceAge.status === "default" || attributes.provenance.audienceAge.status === "missing";
     const toneAvailable = attributes.provenance.tone.status === "ai" || attributes.provenance.tone.status === "fallback";
     const intentBoost = ["compare", "buy"].includes(attributes.intent ?? "") && /food delivery|grocery|energy drink|merchandise|airline|kids snacks|alcohol/.test(brand.industry.toLowerCase()) ? 10 : 0;
-    const brandReason = negativeMention ? "negative mention of this brand" : ageUncertain && /kids snacks|kids learning/i.test(brand.industry) ? "kids-only advertiser needs reliable audience age" : !deal.rulesApproved ? "rules await approval" : !deal.enabled ? "deal paused" : excluded || explicitExclusion ? "excluded keyword matched" : !included ? "required keyword missing" : deal.avoidMoods.includes(card.sentiment ?? "neutral") ? "mood excluded" : deal.curated && !deal.wantedTopics.some(topic => card.topics.includes(topic)) ? "target topic not matched" : deal.curated && !deal.wantedMoments.every(tag => moments.includes(tag)) ? "required moment not matched" : avoidedTag ? `avoids ${avoidedTag.replaceAll("_", " ")}` : !utilityHouse && card.risk > maxRisk ? "risk above brand limit" : null;
+    const brandReason = negativeMention ? "negative mention of this brand" : ageUncertain && /kids snacks|kids learning/i.test(brand.industry) ? "kids-only advertiser needs reliable audience age" : !deal.rulesApproved ? "rules await approval" : !deal.enabled ? "deal paused" : excluded || explicitExclusion ? "excluded keyword matched" : !included ? "required keyword missing" : deal.avoidMoods.includes(card.sentiment ?? "neutral") ? "mood excluded" : deal.curated && !deal.wantedTopics.some(topic => card.topics.includes(topic)) ? "target topic not matched" : deal.curated && !deal.wantedMoments.every(tag => moments.includes(tag)) ? "required moment not matched" : avoidedTag ? `avoids ${avoidedTag.replaceAll("_", " ")}` : !utilityHouse && card.risk > maxRisk && !(context.liveComparison && attributes.provenance.riskTier.status === "default" && !hazard && !healthContent) ? "risk above brand limit" : null;
     checks.push({ layer: "Deal rule", allowed: !brandReason, reason: brandReason ?? "brand rules passed" });
     const failed = checks.find(check => !check.allowed);
     const allowed = !failed;
@@ -145,7 +150,7 @@ export function runDecision(context: DecisionContext): Decision {
   });
   const notFor = [...new Set(suitability.map(item => item.industry))].filter(industry => !suitability.some(item => item.industry === industry && item.allowed));
   card.notFor = notFor;
-  const sharedTopics = canTopic && !lowQuality && !unsafe ? card.topics : [];
+  const sharedTopics = canTopic && (!lowQuality || context.liveComparison) && !unsafe ? card.topics : [];
   const sharedMoments = canMoment ? moments : [];
   const matchedMoments = sharedMoments.filter(tag => deals.some(deal => deal.enabled && suitability.some(item => item.dealId === deal.id && item.allowed) && deal.wantedMoments.includes(tag)));
   let dealId = publisher.allowMomentDeals && premiumLabels && matchedMoments.length && sharedTopics.length ? matchedMoments.includes("rainy_evening") && sharedTopics.includes("cricket") ? "DEAL-RAINY-CRICKET" : matchedMoments.includes("snow_day") && sharedTopics.includes("football") ? "DEAL-SNOW-FOOTBALL" : `DEAL-${matchedMoments[0].replaceAll("_", "-").toUpperCase()}` : null;

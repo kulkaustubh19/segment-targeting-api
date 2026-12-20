@@ -39,6 +39,7 @@ export type PipelinePlan = {
   queueReason: "cache_miss" | "expired_card";
 };
 export type PipelineSettings = {
+  liveComparison?: boolean;
   inputs: SimulatorInputs;
   cache: Record<string, CacheEntry>;
   deals: Deal[];
@@ -92,7 +93,7 @@ export function buildPipeline(settings: PipelineSettings, now = Date.now()): Pip
   const ttl = lowTraffic || !live ? 7 * 86400000 : 15 * 60000;
   const guess = quickGuess(inputs);
   const fastEntry: CacheEntry = cacheHit ? cached! : { card: guess, cachedAt: now, ttl, source: "quick_guess", qualityScore: inputs.contentId === "custom" ? Math.min(0.4, textQuality(inputs.customText)) : 0.4 };
-  const decision = runDecision({ now, inputs, entry: fastEntry, deals, publisherControls: publisher, mode, integrationToggles: toggles, brands: settings.brands });
+  const decision = runDecision({ liveComparison: settings.liveComparison, now, inputs, entry: fastEntry, deals, publisherControls: publisher, mode, integrationToggles: toggles, brands: settings.brands });
   const { card, servedMode, winner } = decision;
   const momentsEnabled = card.moments.length > 0;
   const weatherMissing = card.attributes?.provenance.weather.status === "missing";
@@ -111,7 +112,7 @@ export function buildPipeline(settings: PipelineSettings, now = Date.now()): Pip
   fastStep("Pre-bid: labels + blocked categories", 2, { card, publisher, region: inputs.moment.region }, "Shared context labels, notFor and bcat; non-matching buyers skip bidding", { labels: decision.bidRequest, bidders: decision.suitability, sensitiveLabelWithheld: decision.sensitiveWithheld, premiumLabels: decision.premiumLabels }, "eligible bidders", { status: allowed.length ? "done" : "warning", api: mockCall("POST", "/suitability/check", { region: inputs.moment.region, source: fastEntry.source }, { bidders: decision.suitability, sensitiveLabelWithheld: decision.sensitiveWithheld }, 200, 2) });
   const bidRequest = decision.bidRequest;
   fastStep("Activation", 1, { allowedBrands: allowed.map(candidate => candidate.brandId), publisherControls: publisher }, "Built illustrative request; omitted restricted labels", bidRequest, "bid request");
-  fastStep("SSP auction (Media.net demand + programmatic bids)", 12, bidRequest, decision.baselineInfo ? "Compared category-based bids" : "Media.net demand ranked by fit score × bid · Programmatic buyers bid using the labels", { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, "winner", { api: mockCall("POST", "/auction", bidRequest, { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, 200, 12) });
+  fastStep("SSP auction (Media.net demand + programmatic bids)", 12, bidRequest, decision.baselineInfo ? "Compared category-based bids" : settings.liveComparison ? "Every valid ad ranked by fit × label-adjusted bid; programmatic bid = base × (1 + 0.6 × fit)" : "Media.net demand ranked by fit score × bid · Programmatic buyers bid using the labels", { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, "winner", { api: mockCall("POST", "/auction", bidRequest, { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, 200, 12) });
   fastStep("Ad shown", 4, { winner, channel: inputs.channel }, "Rendered winning creative and its explanation", { brandId: winner.brandId, copy: winner.copy, why: winner.why, monetised: winner.monetised }, "impression");
   fastStep("Logged", 2, { winner: winner.id, tags: decision.loggedCard, mode: servedMode }, "Recorded impression against the shared tag combination", { event: "impression", brandId: winner.brandId, userDataUsed: false }, "event", { effect: "log", api: mockCall("POST", "/events/log", { channel: inputs.channel, topics: decision.loggedCard.topics, moments: decision.loggedCard.moments, riskTier: decision.loggedCard.riskTier, contentType: decision.loggedCard.contentType, mode: servedMode }, { logged: true, paidImpression: winner.monetised }, 200, 2) });
 

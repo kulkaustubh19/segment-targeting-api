@@ -1,3 +1,4 @@
+import { demoBaseline } from "./demoBidding";
 import { creativeFor } from "./creatives";
 import { initialBrands, type CacheEntry, type ContextCard } from "./data";
 import { resolveContent } from "./simulatorData";
@@ -29,6 +30,10 @@ export function baselineMetadata(context: Pick<DecisionContext, "inputs" | "entr
 }
 
 export function baselineDecision(context: DecisionContext): Decision {
+  const decision = basicDecision(context);
+  return context.liveComparison ? demoBaseline(context, decision) : decision;
+}
+function basicDecision(context: DecisionContext): Decision {
   const { inputs, deals, publisherControls: publisher } = context;
   const brands = context.brands ?? initialBrands;
   const content = resolveContent(inputs);

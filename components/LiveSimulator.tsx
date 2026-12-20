@@ -71,7 +71,7 @@ export default function LiveSimulator() {
   const advance = useCallback(() => {
     if (analysing || customEmpty || finished || executionLock.current) return;
     executionLock.current = true;
-    const activeRun = run ?? buildComparison({ inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: "enhanced", integrationToggles: store.integrationToggles });
+    const activeRun = run ?? buildComparison({ liveComparison: true, inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: "enhanced", integrationToggles: store.integrationToggles });
     const active = activeRun.enhanced;
     if (!run) { setRun(activeRun); impressionId.current = crypto.randomUUID(); }
     const frame = activeRun.frames[revealed];
@@ -103,7 +103,7 @@ export default function LiveSimulator() {
   }, [playing, finished, advance]);
 
   const baselineActive = store.integrationToggles.killSwitch || store.integrationToggles.contextSlow;
-  const settings = { inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: baselineActive ? "baseline" as const : "enhanced" as const, integrationToggles: store.integrationToggles };
+  const settings = { liveComparison: true, inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: baselineActive ? "baseline" as const : "enhanced" as const, integrationToggles: store.integrationToggles };
   const signals = collectSignals(settings, store.brands, plan, revealedSteps);
   const ladder = precisionRows(settings, signals, finished);
   const contextSignals = <SignalsCollected signals={signals} baseline={baselineActive} momentsEnabled={inputs.momentsEnabled !== false} embedded />;
@@ -123,7 +123,7 @@ export default function LiveSimulator() {
     setClicked(true);
   }
 
-  const displayedAd = finished && plan && displayedWinner && displayedDecision ? <div key={impressionId.current + ":" + (selectedRow?.id ?? "full")} className="ad-placement" aria-label="Served ad" aria-live="polite"><AdCreative data={creativeFor(displayedWinner, displayedDecision.loggedCard, creativeFormat)} onClick={selectedRow ? undefined : clickAd} clicked={selectedRow ? false : clicked} preview={Boolean(selectedRow)} /></div> : undefined;
+  const displayedAd = finished && plan && displayedWinner && displayedDecision ? <div key={impressionId.current + ":" + (selectedRow?.id ?? "full")} className="ad-placement flex-col gap-2" aria-label="Served ad" aria-live="polite">{displayedDecision.fallbackLabels && <span className="mb-2 inline-block rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900" title="Safe fallback labels used; saved snapshots keep the seven demo scenarios stable.">Fallback labels</span>}<AdCreative data={creativeFor(displayedWinner, displayedDecision.loggedCard, creativeFormat)} onClick={selectedRow ? undefined : clickAd} clicked={selectedRow ? false : clicked} preview={Boolean(selectedRow)} /></div> : undefined;
   const basicAd = finished && run ? <div key={impressionId.current + ":basic"} className="ad-placement" aria-label="Basic contextual ad"><AdCreative data={creativeFor(run.baseline.winner, run.baseline.decision.loggedCard, creativeFormat)} preview /></div> : undefined;
 
   return <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">

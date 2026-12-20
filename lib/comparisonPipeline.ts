@@ -1,3 +1,4 @@
+import { auditDemoFits } from "./demoBidding";
 import { buildPipeline, type PipelinePlan, type PipelineSettings, type PipelineStep } from "./pipeline";
 
 export const comparisonStages = ["Ad request", "Cache lookup", "Context", "Content type", "Moment", "Pre-bid: labels + blocked categories", "Ranking", "Activation", "Bid filter", "SSP auction (Media.net demand + programmatic bids)", "Ad shown"];
@@ -6,13 +7,14 @@ export type ComparisonFrame = { column: number; baselineSteps: PipelineStep[]; e
 export type ComparisonRun = { baseline: PipelinePlan; enhanced: PipelinePlan; frames: ComparisonFrame[] };
 
 export function buildComparison(settings: PipelineSettings, now = Date.now()): ComparisonRun {
+  if (settings.liveComparison) auditDemoFits(settings, buildPipeline, now);
   // Both paths use the same immutable cache snapshot. Only the served path has effects.
   const baseline = buildPipeline({ ...settings, mode: "baseline", integrationToggles: { ...settings.integrationToggles, contextSlow: false, killSwitch: false } }, now);
   const enhanced = buildPipeline({ ...settings, mode: "enhanced" }, now);
   const fast = enhanced.steps.filter(step => step.path === "fast");
   if (!enhanced.decision.baselineInfo) {
     fast.push({ id: "fast-type", path: "fast", name: "Content type", position: 3, status: "done", ms: 0, received: enhanced.fastEntry.card, did: "Read content type from the context card", passed: { contentType: enhanced.card.contentType }, arrow: "content type" });
-    fast.push({ id: "fast-fit", fallbacks: enhanced.decision.card.attributes?.fallbacks ?? [], path: "fast", name: "Fit score", position: 6, status: "done", ms: 0, received: { eligibleBidders: enhanced.decision.suitability.filter(item => item.allowed).map(item => item.brandName) }, did: "Topic 40% · Tone 30% · Moment 30% — starting weights (assumed, tuned from results). Deal emphasis overrides these weights. Suitability filters first; moment ignored: topic doesn't fit when topic match is below 50%.", passed: enhanced.decision.suitability.filter(item => item.allowed).map(item => ({ bidder: item.brandName, fit: item.fit })), arrow: "ranked demand" });
+    fast.push({ id: "fast-fit", fallbacks: enhanced.decision.card.attributes?.fallbacks ?? [], path: "fast", name: "Fit score", position: 6, status: "done", ms: 0, received: { eligibleBidders: enhanced.decision.suitability.filter(item => item.allowed).map(item => item.brandName) }, did: settings.liveComparison ? "Fit = (0.4 topic + 0.3 tone + 0.3 moment) × confidence; moment requires topic match ≥ 0.5. Buyer bid = base × (1 + 0.6 × fit). Every ad ranks by fit × its adjusted bid. Safety filters first; baseline fit safeguard last." : "Topic 40% · Tone 30% · Moment 30% — starting weights (assumed, tuned from results). Deal emphasis overrides these weights. Suitability filters first; moment ignored: topic doesn't fit when topic match is below 50%.", passed: enhanced.decision.suitability.filter(item => item.allowed).map(item => ({ bidder: item.brandName, fit: item.fit })), arrow: "ranked demand" });
   }
   fast.push({ id: "fast-filter", fallbacks: enhanced.decision.card.attributes?.fallbacks ?? [], path: "fast", name: "Bid filter", position: 7, status: "done", ms: enhanced.decision.baselineInfo ? 0 : 1, received: { returned: [...enhanced.decision.mediaNetBids, ...enhanced.decision.programmaticBids], nonCompliantCreativeTests: enhanced.decision.droppedBids ?? [] }, did: "Checked returned ad categories against Platform / Industry / Deal rule restrictions; dropped clashes before auction", passed: { accepted: [...enhanced.decision.mediaNetBids, ...enhanced.decision.programmaticBids], dropped: enhanced.decision.droppedBids ?? [] }, arrow: "filtered bids" });
   const basicFilter: PipelineStep = { id: "fast-filter", path: "fast", name: "Bid filter", position: 7, status: "done", ms: 0, received: baseline.decision.programmaticBids, did: "Assumed baseline category filter; no meaning-based exclusions", passed: baseline.decision.programmaticBids, arrow: "basic bids" };

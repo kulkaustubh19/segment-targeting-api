@@ -36,5 +36,6 @@ export function creativeFor(winner:AuctionBid,labels:ContextCard,format:Creative
  else if(winner.brandId==="littlereaders"&&(labels.contentType==="cartoon"||topics.includes("family"))){data.matched=["kids content"];}
  else if(winner.brandId==="careplus"&&labels.sentiment==="negative"){data.headline="Recovery, one day at a time";data.subline="Make room for small, supportive routines.";data.matched=["supportive tone"];}
  if(!design){data.brand=winner.monetised?"BrightSide":"OpenPages";data.initials=winner.monetised?"BS":"OP";data.headline=winner.copy||house.headline;}
+ if (winner.creativeVariant) { data.headline=winner.creativeVariant.headline; data.subline=winner.creativeVariant.subline; data.matched=winner.creativeVariant.matched; if (winner.creativeVariant.cta) data.cta=winner.creativeVariant.cta; }
  return data;
 }
