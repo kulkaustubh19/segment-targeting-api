@@ -7,7 +7,7 @@ export const weatherOptions=["Rain","Snow","Clear","Hot"] as const;
 export const timeOptions=["Morning","Evening","Night"] as const;
 export type MomentControls={city:typeof cities[number];weather:typeof weatherOptions[number];time:typeof timeOptions[number];liveMatch:boolean;region:"IN"|"EU"|"US"};
 export const defaultMoment:MomentControls={city:"Mumbai",weather:"Clear",time:"Evening",liveMatch:true,region:"IN"};
-export type ContentPreset=TestScenario&{channel:Channel;traffic:"High"|"Medium"|"Low"|"Very low";text:[string,string,string];isNew?:boolean;crawlerBlocked?:boolean;category?:string;screenName?:string;contentSignal?:string;publishedMinutesAgo?:number};
+export type ContentPreset=TestScenario&{channel:Channel;traffic:"High"|"Medium"|"Low"|"Very low";text:[string,string,string];isNew?:boolean;crawlerBlocked?:boolean;category?:string;publishedMinutesAgo?:number};
 export const contentPresets:ContentPreset[]=savedCases.map(item=>({...savedCard(item),id:item.id,label:item.label,excerpt:item.text.join(" "),channel:"web",traffic:"High",text:item.text,isNew:item.isNew,qualityScore:.96,publishedMinutesAgo:item.isNew?2:undefined}));
 export type SimulatorInputs={channel:Channel;contentId:string;moment:MomentControls;customText:string;momentsEnabled?:boolean;liveContent?:ContentPreset;liveWeather?:import("./understanding").LiveWeather;useLiveWeather?:boolean;weatherUnavailable?:boolean;manualWeatherAvailable?:boolean};
 export const initialSimulatorInputs:SimulatorInputs={channel:"web",contentId:"cricket-live",moment:defaultMoment,customText:"",momentsEnabled:true};
