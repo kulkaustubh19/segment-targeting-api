@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+  --color-slate-200: #E2E8F0;
+  --color-slate-500: #475569;
+  --color-slate-600: #475569;
+  --color-slate-900: #0F172A;
+  --color-emerald-600: #047857;
+  --color-emerald-700: #047857;
+  --color-amber-600: #B45309;
+}
+
+body { background: #F6F7F9; color: #0F172A; font-family: var(--font-inter), Arial, sans-serif; min-height: 100vh; }
+button { cursor: pointer; }
+button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid #4338CA; outline-offset: 3px; }
+button:disabled { cursor: not-allowed; opacity: 1; background: #F1F5F9; color: #475569; border-color: #CBD5E1; }
+input[type="checkbox"], input[type="radio"], select { cursor: pointer; }
+input:disabled { cursor: not-allowed; }
+textarea::placeholder { color: #475569; opacity: 1; }
+
+/* Preserve the success accent for graphics; use darker text for WCAG AA. */
+[class~="text-[#059669]"] { color: #047857; }
+.text-slate-400 { color: #475569; }
+.api-console .text-slate-400, .api-console .text-slate-500 { color: #CBD5E1; }
+.api-console :focus-visible { outline-color: #A5B4FC; }
+.api-console pre { max-height: 300px; overscroll-behavior: contain; }
+
+.btn-primary, .btn-secondary, .btn-danger {
+  display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px;
+  border: 1px solid transparent; border-radius: 8px; padding: 9px 14px;
+  font-size: 14px; font-weight: 600; line-height: 20px; transition: background-color 150ms, border-color 150ms;
+}
+.btn-primary { background: #4338CA; color: #fff; }
+.btn-primary:hover:not(:disabled) { background: #3730A3; }
+.btn-secondary { background: #fff; color: #334155; border-color: #E2E8F0; }
+.btn-secondary:hover:not(:disabled) { background: #F1F5F9; }
+.btn-danger { background: #FEF2F2; color: #B91C1C; border-color: #FECACA; }
+.btn-danger:hover:not(:disabled) { background: #FEE2E2; }
+.btn-compact { min-height: 34px; padding: 6px 12px; font-size: 12px; line-height: 18px; }
+.card { min-width: 0; border: 1px solid #E2E8F0; border-radius: 12px; background: white; padding: 20px; }
+.field { width: 100%; border: 1px solid #CBD5E1; border-radius: 8px; background: white; padding: 9px 12px; color: #0F172A; font-size: 14px; }
+
+@keyframes flow-enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+.flow-step { animation: flow-enter 240ms ease-out both; }
+@keyframes pipeline-travel { from { left: 4px; opacity: 1; } to { left: 46px; opacity: 0; } }
+.pipeline-traveller { animation: pipeline-travel 850ms linear forwards; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .pipeline-traveller { display: none; }
+}

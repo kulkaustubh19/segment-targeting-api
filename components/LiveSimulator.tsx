@@ -1,0 +1,174 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, ArrowUpRight, Check, Info, Monitor, Pause, Play, RotateCcw, ShieldCheck, Smartphone, Video } from "lucide-react";
+import { tagCombinationKey } from "@/lib/data";
+import { buildComparison, type ComparisonRun } from "@/lib/comparisonPipeline";
+import { cities, weatherOptions, timeOptions, type MomentControls, contentPresets, resolveContent, testScenarios, type SimulatorInputs } from "@/lib/simulatorData";
+import { useContextStore } from "@/lib/store";
+import SimulatedTag from "./SimulatedTag";
+import SimulatorPreview from "./SimulatorPreview";
+import DataPipeline from "./DataPipeline";
+import { collectSignals, precisionRows, type PrecisionRow } from "@/lib/signals";
+import { mockCall } from "@/lib/api";
+import SignalsCollected from "./SignalsCollected";
+import PrecisionLadder from "./PrecisionLadder";
+import ModeComparison from "./ModeComparison";
+import DecisionResults from "./DecisionResults";
+import IntegrationMap from "./IntegrationMap";
+import IntegrationApiInspector from "./IntegrationApiInspector";
+import ContextCardTools from "./ContextCardTools";
+import TryOwn from "./TryOwn";
+import LiveWeatherControl from "./LiveWeatherControl";
+import AIBadge from "./AIBadge";
+import { liveInput } from "@/lib/liveInput";
+import PublisherControls from "./PublisherControls";
+
+const channelOptions = [{ id: "web", label: "Web", icon: Monitor }, { id: "video", label: "Video", icon: Video }, { id: "app", label: "App", icon: Smartphone }] as const;
+
+export default function LiveSimulator() {
+  const store = useContextStore();
+  const { resetFailureModes } = store;
+  useEffect(() => { resetFailureModes(); }, [resetFailureModes]);
+  const inputs = store.simulatorInputs;
+  const { channel, contentId, customText, moment } = inputs;
+  const [shortcutId, setShortcutId] = useState("");
+  // Mount the editor only after opening it on the client, so writing extensions
+  // cannot mutate a server-rendered textarea before React hydrates it.
+  const [analysing, setAnalysing] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [revealed, setRevealed] = useState(0);
+  const [run, setRun] = useState<ComparisonRun | null>(null);
+  const plan = run?.enhanced ?? null;
+  const revealedSteps = run?.frames.slice(0, revealed).reduce((sum, frame) => sum + frame.enhancedSteps.length + frame.deepSteps.length, 0) ?? 0;
+  const impressionId = useRef("");
+  const executionLock = useRef(false);
+  const [clicked, setClicked] = useState(false);
+  const [selectedRow, setSelectedRow] = useState<PrecisionRow | null>(null);
+  const content = resolveContent(inputs);
+  const customEmpty = contentId === "custom" && !customText.trim();
+
+  const busy = playing || analysing;
+  const finished = Boolean(run && revealed === run.frames.length);
+  const hasContext = Boolean(plan && plan.steps.slice(0, revealedSteps).some(step => step.id === "fast-3"));
+  function reset() { setRun(null); setPlaying(false); setRevealed(0); setClicked(false); setSelectedRow(null); executionLock.current = false; }
+  function updateInputs(changes: Partial<SimulatorInputs>) {
+    reset(); setShortcutId(""); store.setSimulatorInputs({ ...inputs, ...changes });
+  }
+  function updateMoment(changes: Partial<MomentControls>) { updateInputs({ moment: { ...moment, ...changes }, ...(changes.city && inputs.useLiveWeather ? { liveWeather: undefined, weatherUnavailable: true } : {}) }); }
+  function applyScenario(id: string, enableMoments = false) {
+    const scenario = testScenarios.find(item => item.id === id);
+    if (!scenario) return;
+    reset(); setShortcutId(id);
+    store.setSimulatorInputs({ ...inputs, channel: scenario.channel, contentId: scenario.contentId, useLiveWeather: false, liveWeather: undefined, weatherUnavailable: false, moment: { ...scenario.moment }, momentsEnabled: enableMoments ? true : inputs.momentsEnabled });
+    const selectedContent = contentPresets.find(item => item.id === scenario.contentId)!;
+    if (selectedContent.isNew) store.invalidateCache(selectedContent.url);
+  }
+
+  const advance = useCallback(() => {
+    if (analysing || customEmpty || finished || executionLock.current) return;
+    executionLock.current = true;
+    const activeRun = run ?? buildComparison({ inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: "enhanced", integrationToggles: store.integrationToggles });
+    const active = activeRun.enhanced;
+    if (!run) { setRun(activeRun); impressionId.current = crypto.randomUUID(); }
+    const frame = activeRun.frames[revealed];
+    if (!frame) { executionLock.current = false; return; }
+    for (const step of frame.baselineSteps) if (step.api) store.recordApiCall({ ...step.api, request: { input: step.api.request, counterfactual: true }, response: { output: step.api.response, counterfactual: true, served: false } });
+    for (const step of [...frame.enhancedSteps, ...frame.deepSteps]) {
+      if (step.api) store.recordApiCall(step.effect === "log" ? { ...step.api, request: { event: "impression", impressionId: impressionId.current, brandId: active.winner.brandId, channel, tagCombination: tagCombinationKey(active.servedMode, active.decision.loggedCard), userDataUsed: false } } : step.api);
+      if (step.effect === "queue") store.enqueueDeepPath(content.url, active.queueReason);
+      if (step.effect === "cache" && active.writtenEntry) {
+        const entry = { ...active.writtenEntry, cachedAt: Date.now() };
+        store.putCache(entry);
+        const job = store.deepPathQueue.find(job => job.url === content.url && job.status === "pending");
+        if (job) store.completeDeepPath(job.id, entry);
+      }
+    }
+    const next = revealed + 1;
+    setRevealed(next);
+    if (next === activeRun.frames.length) {
+      store.logImpression(impressionId.current, active.servedMode, active.decision.loggedCard, { dealId: active.winner.dealId, brandId: active.winner.brandId, cpm: active.winner.finalBid, monetised: active.winner.monetised, safetyIncident: active.decision.resultBadge === "Unsafe placement", spotRecovered: active.decision.resultBadge === "Spot recovered" });
+      setPlaying(false);
+    }
+    window.setTimeout(() => { executionLock.current = false; }, 0);
+  }, [analysing, customEmpty, finished, run, inputs, store, revealed, content.url, channel]);
+
+  useEffect(() => {
+    if (!playing || finished) return;
+    const timer = window.setTimeout(advance, 1000);
+    return () => window.clearTimeout(timer);
+  }, [playing, finished, advance]);
+
+  const baselineActive = store.integrationToggles.killSwitch || store.integrationToggles.contextSlow;
+  const settings = { inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: baselineActive ? "baseline" as const : "enhanced" as const, integrationToggles: store.integrationToggles };
+  const signals = collectSignals(settings, store.brands, plan, revealedSteps);
+  const ladder = precisionRows(settings, signals, finished);
+  const contextSignals = <SignalsCollected signals={signals} baseline={baselineActive} momentsEnabled={inputs.momentsEnabled !== false} embedded />;
+  const displayedDecision = plan?.decision;
+  const displayedWinner = displayedDecision?.winner;
+  const winnerBrand = store.brands.find(brand => brand.id === displayedWinner?.brandId);
+
+  function serveLadderRow(row: PrecisionRow) {
+    if (finished && row.ready) setSelectedRow(row);
+  }
+
+  function clickAd() {
+    if (clicked || !displayedDecision) return;
+    const id = impressionId.current;
+    store.logClick(id);
+    store.recordApiCall(mockCall("POST", "/events/log", { event: "click", impressionId: id, tagCombination: tagCombinationKey(displayedDecision.servedMode, displayedDecision.loggedCard), userDataUsed: false }, { logged: true }, 200, 2));
+    setClicked(true);
+  }
+
+  const displayedAd = finished && plan && displayedWinner && displayedDecision ? <div className="flow-step mt-5 rounded-lg border border-indigo-200 bg-indigo-50 p-4" aria-label="Served ad" aria-live="polite">
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-600">{displayedWinner.monetised ? "Sponsored" : "House ad"}</span><SimulatedTag /></div>
+    <button type="button" aria-label={`Ad: ${displayedWinner.copy}`} onClick={clickAd} disabled={clicked} className="mt-3 block w-full rounded-lg p-2 text-left hover:bg-indigo-100"><span className="block text-xs font-semibold text-indigo-800">{winnerBrand?.name ?? displayedWinner.name}</span><span className="mt-1 block text-lg font-bold text-indigo-950">{displayedWinner.copy}</span><span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-indigo-800">{clicked ? <><Check size={13} aria-hidden />Click recorded</> : <>Explore<ArrowUpRight size={13} aria-hidden /></>}</span></button>
+    <div className="mt-2 flex flex-wrap items-center gap-2"><span className="font-mono text-xs text-indigo-800">${displayedWinner.finalBid.toFixed(2)} CPM</span><span className="text-[10px] text-slate-600">{displayedWinner.source}</span></div>
+    <p className="mt-3 text-xs leading-relaxed text-slate-700"><span className="font-semibold">Why this ad won </span>{displayedWinner.why}</p>
+    {displayedWinner.dealId && <p className="mt-2 break-all font-mono text-[11px] font-semibold text-indigo-800">{displayedWinner.dealId}</p>}
+    <p className="mt-3 inline-flex rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-800">{displayedDecision.resultBadge}</p>{plan.integrationBadge && <p className="mt-2 text-[11px] font-semibold text-amber-900">{plan.integrationBadge}</p>}
+  </div> : undefined;
+
+  const basicAd = finished && run ? <div className="flow-step mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-label="Basic contextual ad" aria-live="polite">
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-600">{run.baseline.winner.monetised ? "Sponsored" : "House ad"} · comparison preview</span><SimulatedTag /></div>
+    <div className="mt-3 p-2"><span className="block text-xs font-semibold text-slate-700">{store.brands.find(brand => brand.id === run.baseline.winner.brandId)?.name ?? run.baseline.winner.name}</span><span className="mt-1 block text-lg font-bold text-slate-900">{run.baseline.winner.copy}</span></div>
+    <div className="mt-2 flex flex-wrap items-center gap-2"><span className="font-mono text-xs text-slate-700">USD {run.baseline.winner.finalBid.toFixed(2)} CPM</span><SimulatedTag /></div>
+    <p className="mt-3 text-xs leading-relaxed text-slate-700"><span className="font-semibold">Why this ad won </span>{run.baseline.winner.why}</p>
+    <p className="mt-3 inline-flex rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700">{run.baseline.decision.resultBadge}</p>
+  </div> : undefined;
+
+  return <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
+    <section className="card lg:col-span-2">
+      <h2 className="text-lg font-bold">Live Simulator</h2>
+      <label className="mt-5 block text-xs font-semibold text-slate-600">Test scenarios<select value={shortcutId} disabled={busy} onChange={event => applyScenario(event.target.value)} className="field mt-1.5"><option value="" disabled>Choose a scenario</option>{testScenarios.map((item, index) => <option key={item.id} value={item.id}>{index + 1}. {item.label}</option>)}</select></label>
+      <TryOwn channel={channel} disabled={busy} onBusy={setAnalysing} onCall={(request, response, status, latency) => store.recordApiCall(mockCall("POST", "/api/understand", request, response, status, latency))} onReady={(result, nextChannel, originalText) => {
+        reset(); const adapted = liveInput(result, nextChannel, originalText);
+        store.putCache(adapted.entry); setShortcutId("");
+        store.setSimulatorInputs({ ...inputs, channel: nextChannel, contentId: "live", liveContent: adapted.content, customText: "" });
+      }} />
+      <div className="mt-4 flex flex-wrap gap-1.5" aria-label="Channel">{channelOptions.map(({ id, label, icon: Icon }) => <button key={id} type="button" disabled={busy} aria-pressed={channel === id} onClick={() => updateInputs({ channel: id, contentId: contentPresets.find(item => item.channel === id)!.id })} className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold ${channel === id ? "border-indigo-200 bg-[#EEF2FF] text-[#3730A3]" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}><Icon size={15} aria-hidden />{label}</button>)}</div>
+      <label className="mt-4 block text-xs font-semibold text-slate-600">{channel === "web" ? "Web article" : channel === "video" ? "Video preset" : "App preset"}<select className="field mt-1.5" value={contentId} disabled={busy} onChange={event => { updateInputs({ contentId: event.target.value }); const item = contentPresets.find(preset => preset.id === event.target.value); if (item?.isNew) store.invalidateCache(item.url); }} >{contentPresets.filter(item => item.channel === channel).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}{contentId === "live" && <option value="live">Your analysed content</option>}</select></label>
+
+      <details className="mt-5 border-t border-slate-100 pt-4"><summary className="cursor-pointer text-xs font-semibold text-slate-600">Adjust moment</summary><LiveWeatherControl city={moment.city} enabled={Boolean(inputs.useLiveWeather)} disabled={busy} onToggle={enabled => updateInputs({ useLiveWeather: enabled, liveWeather: undefined, weatherUnavailable: enabled })} onWeather={weather => { reset(); store.setSimulatorInputs({ ...inputs, liveWeather: weather ?? undefined, weatherUnavailable: !weather, moment: weather ? { ...moment, weather: weather.weather, time: weather.timeOfDay } : moment }); }} onCall={(request, response, status, latency) => store.recordApiCall(mockCall("POST", "/api/weather", request, response, status, latency))} /><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{([{ label: "City", key: "city", options: cities }, { label: "Weather", key: "weather", options: weatherOptions }, { label: "Time", key: "time", options: timeOptions }, { label: "Region", key: "region", options: ["IN", "EU", "US"] }] as const).map(({ label, key, options }) => <label key={key} className="text-xs font-semibold text-slate-600">{label}<select className="field mt-1.5" value={moment[key]} disabled={busy || Boolean(inputs.useLiveWeather && (key === "weather" || key === "time"))} onChange={event => updateMoment({ [key]: event.target.value } as Partial<MomentControls>)}>{options.map(value => <option key={value}>{value}</option>)}</select></label>)}</div><div className="mt-3 flex flex-wrap gap-4"><label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" role="switch" checked={inputs.momentsEnabled !== false} disabled={busy} onChange={event => updateInputs({ momentsEnabled: event.target.checked })} className="size-4 accent-indigo-700" />Use moment signals</label><label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" role="switch" checked={moment.liveMatch} disabled={busy} onChange={event => updateMoment({ liveMatch: event.target.checked })} className="size-4 accent-indigo-700" />Live match</label></div></details>
+      <div className="mt-4"><span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"><ShieldCheck size={13} aria-hidden />No user data used</span></div>
+      <div className="mt-5 flex flex-wrap gap-2"><button type="button" disabled={analysing || customEmpty || finished} onClick={() => setPlaying(!playing)} className="btn-primary">{playing ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}{playing ? "Pause" : "Play"}</button><button type="button" className="btn-secondary" disabled={customEmpty || finished} onClick={() => { setPlaying(false); advance(); }}>Next<ArrowRight size={15} aria-hidden /></button><button type="button" className="btn-secondary" disabled={analysing} onClick={() => { reset(); resetFailureModes(); }}><RotateCcw size={15} aria-hidden />Reset</button>{finished && <button type="button" className="btn-secondary" onClick={() => { reset(); setPlaying(true); }}>Replay as next visitor<ArrowRight size={15} aria-hidden /></button>}</div>
+    </section>
+    <div className="grid min-w-0 items-start gap-5 md:grid-cols-2 lg:col-span-2" aria-label="Side-by-side ad comparison">
+      <section className="min-w-0" aria-label="Basic contextual preview"><h3 className="mb-3 text-sm font-bold text-slate-600">Basic contextual (assumed)</h3><SimulatorPreview content={content} ad={basicAd} baseline /></section>
+      <section className="min-w-0" aria-label="Context layer preview"><h3 className="mb-3 text-sm font-bold text-indigo-800">With context layer</h3><SimulatorPreview content={content} ad={displayedAd} baseline={baselineActive} /></section>
+    </div>
+    <ModeComparison run={run} finished={finished} />
+    <DataPipeline run={run} revealed={revealed} playing={playing} contextSignals={contextSignals} />
+    <IntegrationMap plan={plan} revealed={revealedSteps} playing={busy} finished={finished} activeStep={run?.frames[revealed - 1]?.enhancedSteps.at(-1)} baseline={baselineActive} toggles={store.integrationToggles} onToggle={(key, value) => { reset(); store.updateIntegrationToggles({ [key]: value }); }}>
+      <PublisherControls controls={store.publisherControls} disabled={busy} onChange={changes => { reset(); store.updatePublisherControls(changes); store.recordApiCall(mockCall("PATCH", "/publisher/controls", changes, { ...store.publisherControls, ...changes })); }} />
+    </IntegrationMap>
+    <PrecisionLadder rows={ladder} brands={store.brands} selected={selectedRow?.id ?? null} onSelect={serveLadderRow} leadingContent={<SignalsCollected signals={signals} baseline={baselineActive} momentsEnabled={inputs.momentsEnabled !== false} />}>
+      <div className="grid min-w-0 items-start gap-5 md:grid-cols-2" aria-label="Ad preview and context">
+        <SimulatorPreview content={content} ad={displayedAd} baseline={baselineActive} />
+      <section className="card" aria-live="polite"><div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold">Auction context card</h3><div className="flex items-center gap-2"><SimulatedTag /><IntegrationApiInspector title="Context signals" dialogLabel="Context card signals" content={contextSignals}><span className="grid size-8 place-items-center rounded-lg text-indigo-700 hover:bg-indigo-50"><Info size={15} aria-hidden /></span></IntegrationApiInspector></div></div>{hasContext && plan ? <div className="flow-step mt-4 space-y-4">{plan.card.understanding && <div className="flex flex-wrap items-center gap-2"><AIBadge source={plan.card.understanding.source} model={plan.card.understanding.model} fallbackModel={plan.card.understanding.fallbackModel}/><span className="text-xs text-slate-600">Confidence {Math.round((plan.card.confidence ?? 0) * 100)}%</span></div>}<span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">{plan.cacheHit ? "Cache HIT" : "Cache MISS"} · {plan.fastEntry.source.replaceAll("_", " ")}</span>{[{ label: "Topics", values: plan.card.topics }, ...(baselineActive ? [] : [{ label: "Moments", values: plan.steps.slice(0, revealedSteps).some(step => step.name === "Moment") ? plan.card.moments : [] }, { label: "Safety", values: plan.card.safetyTags }])].map(({ label, values }) => <div key={label}><h4 className="mb-1.5 text-xs font-semibold text-slate-500">{label}</h4><div className="flex flex-wrap gap-1.5">{values.length ? values.map(value => <span key={value} className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-700">{value.replaceAll("_", " ")}</span>) : <span className="text-xs text-slate-500">None</span>}</div></div>)}{!baselineActive && <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3"><div><span className="text-xs text-slate-500">Risk</span><div className="mt-1 font-mono text-sm font-semibold">{Math.round(plan.card.risk * 100)}%</div></div></div>}{!baselineActive && <ContextCardTools key={plan.card.url} entry={plan.fastEntry} card={plan.card} disabled={busy} />}</div> : <div className="grid min-h-48 place-items-center text-xs text-slate-500">Awaiting context step</div>}</section>
+      </div>
+      {selectedRow && <p className="text-xs font-semibold text-indigo-800">Inspection · {selectedRow.groupsUsed}</p>}
+      {displayedDecision && plan?.steps.slice(0, revealedSteps).some(step => step.id === "fast-5") ? <DecisionResults decision={selectedRow?.decision ?? displayedDecision} showActivation={Boolean(plan?.steps.slice(0, revealedSteps).some(step => step.id === "fast-6"))} showAuction={Boolean(plan?.steps.slice(0, revealedSteps).some(step => step.id === "fast-7"))} logged={finished} /> : <section className="card" aria-label="Suitability checks"><h3 className="text-sm font-bold">Suitability</h3><p className="mt-3 text-xs text-slate-600">Appears at the Safety stage.</p></section>}
+    </PrecisionLadder>
+  </div>;
+}

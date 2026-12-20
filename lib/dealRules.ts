@@ -1,0 +1,21 @@
+export type Rules = { avoid: string[]; maxRisk: number; avoidMoods: string[] };
+export const industries = ["Food delivery", "Grocery", "Energy drink", "Alcohol", "Airline", "Kids snacks", "Kids learning", "Health app", "News", "Merchandise"] as const;
+export const avoidOptions = ["alcohol", "violence", "accident", "crash", "injury", "sensitive_health", "children", "aviation_incident", "disaster", "medical_claims", "driving", "food_poisoning", "negative_tone", "family"];
+export const topicOptions = ["sports", "cricket", "football", "food", "recipes", "family", "entertainment", "travel", "health", "wellness", "fitness", "finance", "investing", "gardening", "gaming"];
+export const momentOptions = ["rainy_evening", "match_night", "snow_day", "meal_time", "live_match", "celebration", "festival", "weekend_cooking", "trip_planning", "family_outing", "hot_day"];
+export const moodOptions = ["positive", "neutral", "negative"];
+export const normalize = (text: string) => text.trim().toLowerCase().replace(/\s+/g, "_");
+export const splitKeywords = (text: string) => [...new Set(text.split(",").map(word => word.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+export function industryCeiling(industry: string) { return industry === "Alcohol" ? 0.15 : industry === "Kids snacks" ? 0.2 : industry === "Energy drink" ? 0.25 : industry === "Health app" || industry === "Other" ? 0.45 : 0.3; }
+export function safetyCeiling(industry: string, safety: string) { return Math.min(industryCeiling(industry), safety === "Strict" ? 0.15 : 0.3); }
+export function parseRules(text: string, ceiling: number): Rules {
+  const lower = text.toLowerCase();
+  const mappings: [RegExp, string][] = [[/alcohol|beer|wine|drinking/, "alcohol"], [/violen|attack|war|weapon/, "violence"], [/accident/, "accident"], [/crash/, "crash"], [/injur/, "injury"], [/health|diabet|disease|medical|cancer/, "sensitive_health"], [/kid|child|minor/, "children"], [/disaster/, "disaster"], [/driving|driver/, "driving"], [/food poison/, "food_poisoning"]];
+  return { avoid: mappings.filter(([pattern]) => pattern.test(lower)).map(([, tag]) => tag), maxRisk: Math.min(ceiling, /strict|very safe|zero risk/.test(lower) ? 0.1 : ceiling), avoidMoods: moodOptions.filter(mood => new RegExp(mood).test(lower) || mood === "negative" && /sad|traged|celebrat.*injur/.test(lower)) };
+}
+export function validateRules(value: unknown, ceiling: number): Rules | null {
+  if (!value || typeof value !== "object") return null;
+  const r = value as Record<string, unknown>;
+  if (!Array.isArray(r.avoid) || !r.avoid.every(x => typeof x === "string" && x.length > 0 && x.length <= 100 && /^[a-z0-9_]+$/.test(x)) || !Array.isArray(r.avoidMoods) || !r.avoidMoods.every(x => typeof x === "string" && moodOptions.includes(x)) || typeof r.maxRisk !== "number" || !Number.isFinite(r.maxRisk) || r.maxRisk < 0 || r.maxRisk > 1) return null;
+  return { avoid: [...new Set(r.avoid)] as string[], maxRisk: Math.min(ceiling, r.maxRisk), avoidMoods: [...new Set(r.avoidMoods)] as string[] };
+}
