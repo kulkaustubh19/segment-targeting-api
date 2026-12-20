@@ -118,6 +118,7 @@ export default function LiveSimulator() {
       const result=fallbackReadResult(demo?.id,content.title);
       const existing=saved.card.understanding;
       if(existing?.source==="gemini"&&existing.pageLabels){result.labels=existing.pageLabels;result.raw=existing.pageLabels;result.source="gemini";result.model=existing.model;result.fallbackModel=existing.fallbackModel===true;}
+      result.headline=existing?.title??saved.card.title;result.url=content.url;result.fetchStatus=existing?.fetchStatus;result.pageLanguage=existing?.pageLanguage;
       result.cachedAt=saved.cachedAt;result.ttlMs=saved.ttl;result.latencyMs=0;result.cached=true;
       setAIResult(result);return;
     }
@@ -143,7 +144,7 @@ export default function LiveSimulator() {
           understanding={...parsed,source:"gemini",model:data.model??null,fallbackModel:data.fallbackModel===true,fetchStatus:data.fetchStatus,url:data.url,title:data.title,pageLanguage:data.pageLanguage};
           const topics=(parsed.topic??"general").split(/\s*>\s*/);
           const labels:PageReadResult["labels"]={topic:topics[0],subtopics:topics.slice(1),content_type:parsed.contentType,tone:parsed.mood??"neutral",risk:parsed.riskTier??"Sensitive",notFor:parsed.notFor,intent:parsed.intent,audience_age:parsed.audienceAge??"general",language:parsed.language,brands_mentioned:parsed.brandsMentioned,quality_score:parsed.qualityScore/100,confidence:parsed.confidence,reason:parsed.summary?.replace(/[\r\n]+/g," ").slice(0,400)??"Page read by Gemini"};
-          result={labels,raw:labels,source:"gemini",model:understanding.model,fallbackModel:understanding.fallbackModel===true,latencyMs:Math.round(performance.now()-started),cachedAt:Date.now(),ttlMs:parsed.contentType==="live"?900000:604800000,headline:understanding.title??content.title,url:understanding.url??content.url};
+          result={labels,raw:labels,source:"gemini",model:understanding.model,fallbackModel:understanding.fallbackModel===true,latencyMs:Math.round(performance.now()-started),cachedAt:Date.now(),ttlMs:parsed.contentType==="live"?900000:604800000,headline:understanding.title??content.title,url:understanding.url??content.url,fetchStatus:understanding.fetchStatus,pageLanguage:understanding.pageLanguage,excerpt:typeof data.excerpt==="string"?data.excerpt:undefined};
         }
       }catch(error){
         if(generation!==readGeneration.current)return;
@@ -154,16 +155,18 @@ export default function LiveSimulator() {
       if(generation!==readGeneration.current)return;
       setAIResult(result);
       understanding.pageLabels=result.labels;
-      const prepared=liveInput(understanding,"web",content.text.join("\n"));
-      prepared.entry.card={...prepared.entry.card,url:content.url,title:content.title};
+      const prepared=liveInput(understanding,"web",result.excerpt??content.text.join("\n"));
+      prepared.entry.card={...prepared.entry.card,url:content.url,title:result.headline};
+      prepared.content={...prepared.content,url:content.url,title:result.headline};
       prepared.entry.cachedAt=result.cachedAt;prepared.entry.ttl=result.ttlMs;prepared.entry.source=result.source==="quick_estimate"||demo?.isNew&&result.source!=="gemini"?"quick_guess":"deep_path";
       store.putCache(prepared.entry);
+      if(content.id==="live"&&result.source==="gemini")store.setSimulatorInputs({...inputs,liveContent:prepared.content});
       const job=store.deepPathQueue.find(job=>job.url===content.url&&job.status==="pending");
       if(job)store.completeDeepPath(job.id,prepared.entry);
 
     }
     void readBackground();
-  },[run,revealed,content,ownPayload,store]);
+  },[run,revealed,content,ownPayload,store,inputs]);
 
   useEffect(() => {
     if (!playing || finished) return;
@@ -212,7 +215,7 @@ export default function LiveSimulator() {
       <div className="mt-4"><span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"><ShieldCheck size={13} aria-hidden />No user data used</span></div>
       <div className="mt-5 flex flex-wrap gap-2"><button type="button" disabled={analysing || customEmpty || finished} onClick={() => setPlaying(!playing)} className="btn-primary">{playing ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}{playing ? "Pause" : "Play"}</button><button type="button" className="btn-secondary" disabled={analysing || customEmpty || finished} onClick={() => { setPlaying(false); advance(); }}>Next<ArrowRight size={15} aria-hidden /></button><button type="button" className="btn-secondary" disabled={analysing} onClick={() => { reset(); resetFailureModes(); }}><RotateCcw size={15} aria-hidden />Reset</button>{finished && <button type="button" className="btn-secondary" onClick={() => { reset(); setPlaying(true); }}>Replay as next visitor<ArrowRight size={15} aria-hidden /></button>}</div>
     </section>
-    <ModeComparison run={run} finished={finished} previews={[<SimulatorPreview key="basic" content={previewContent} ad={basicAd} baseline />, <SimulatorPreview key="enhanced" content={content} ad={displayedAd} baseline={baselineActive} />]} />
+    <ModeComparison run={run} finished={finished} previews={[<SimulatorPreview key="basic" content={previewContent} ad={basicAd} baseline />, <SimulatorPreview key="enhanced" content={previewContent} ad={displayedAd} baseline={baselineActive} />]} />
     <DataPipeline aiResult={aiResult} aiError={aiError} readingAI={backgroundReading} run={run} revealed={revealed} playing={playing} contextSignals={contextSignals} />
     <AIReadPanel result={aiResult} loading={backgroundReading} error={aiError} />
     <IntegrationMap plan={plan} revealed={revealedSteps} playing={busy} finished={finished} activeStep={run?.frames[revealed - 1]?.enhancedSteps.at(-1)} baseline={baselineActive} toggles={store.integrationToggles} onToggle={(key, value) => { reset(); store.updateIntegrationToggles({ [key]: value }); }}>
