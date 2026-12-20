@@ -7,6 +7,7 @@ export function liveInput(result:UnderstandingResult,channel:SimulatorInputs["ch
  if(/food|recipe/.test(words))topics.push("food");if(/recipe/.test(words))topics.push("recipes");
  if(/science|astronom|meteor/.test(words))topics.push("science");if(/astronom|meteor/.test(words))topics.push("astronomy");
  if(/tech|phone|electronic/.test(words))topics.push("technology");if(/travel/.test(words))topics.push("travel");
+ for(const topic of [result.topic,...(result.pageLabels?.subtopics??[])].filter((item):item is string=>Boolean(item)).flatMap(item=>item.split(/\s*>\s*|\s*\/\s*/)).map(item=>item.toLowerCase().trim()).filter(Boolean))if(!topics.includes(topic))topics.push(topic);
  if(!topics.length)topics.push("general");
  const tags=[...(result.audienceAge==="kids"?["children"]:[]),...(result.sensitive?["sensitive_health"]:[]),...(result.riskTier==="Unsafe"?["violence"]:[]),...result.notFor.filter(tag=>["accident","tragedy","violence","children","sensitive_health","driving"].includes(tag))];
  const text=originalText??result.summary??"Content unavailable",url=result.url??"https://preview.example/custom-"+now,title=result.title??text.slice(0,120);
