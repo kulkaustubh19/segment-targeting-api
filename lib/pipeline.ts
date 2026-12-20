@@ -61,15 +61,7 @@ function remainingText(ms: number) {
   if (ms < 86400000) return `${Math.ceil(ms / 3600000)} h`;
   return `${Math.ceil(ms / 86400000)} d`;
 }
-export function quickGuess(inputs: SimulatorInputs): ContextCard {
-  const content = resolveContent(inputs);
-  const headline = `${content.url} ${content.title}`.toLowerCase();
-  const topics = /cricket|kohli|bowler|stadium|world-cup|विश्व कप/.test(headline) ? ["sports", "cricket"] : /football|green.bay/.test(headline) ? ["sports", "football"] : /pakora|recipe|food|snack/.test(headline) ? ["food"] : /flight|travel|booking/.test(headline) ? ["travel"] : /diabetes|health/.test(headline) ? ["health"] : /market|finance/.test(headline) ? ["finance"] : /cartoon|kids/.test(headline) ? ["family"] : ["general"];
-  const safetyTags = /accident|hurt|crash/.test(headline) ? ["accident"] : /diabetes|cancer/.test(headline) ? ["sensitive_health"] : /kids|cartoon/.test(headline) ? ["children"] : /injury/.test(headline) ? ["injury"] : [];
-  const risk = safetyTags.some(tag => tag === "accident" || tag === "sensitive_health") ? 0.95 : safetyTags.includes("injury") ? 0.4 : 0.1;
-  const sentiment = safetyTags.some(tag => ["accident", "injury"].includes(tag)) ? "negative" : /wins|killed it|जीता/.test(headline) ? "positive" : "neutral";
-  return { url: content.url, title: content.title, topics, safetyTags, risk, sentiment, moments: [], confidence: 0.4, premiumLabels: false };
-}
+export function quickGuess(inputs: SimulatorInputs): ContextCard { const content = resolveContent(inputs); return { ...contentCard(content), confidence: 0.7, premiumLabels: false }; }
 
 export function buildPipeline(settings: PipelineSettings, now = Date.now()): PipelinePlan {
   if (settings.mode === "baseline" || settings.integrationToggles.killSwitch || settings.integrationToggles.contextSlow) {
@@ -112,19 +104,19 @@ export function buildPipeline(settings: PipelineSettings, now = Date.now()): Pip
   fastStep("Pre-bid: labels + blocked categories", 2, { card, publisher, region: inputs.moment.region }, "Shared context labels, notFor and bcat; non-matching buyers skip bidding", { labels: decision.bidRequest, bidders: decision.suitability, sensitiveLabelWithheld: decision.sensitiveWithheld, premiumLabels: decision.premiumLabels }, "eligible bidders", { status: allowed.length ? "done" : "warning", api: mockCall("POST", "/suitability/check", { region: inputs.moment.region, source: fastEntry.source }, { bidders: decision.suitability, sensitiveLabelWithheld: decision.sensitiveWithheld }, 200, 2) });
   const bidRequest = decision.bidRequest;
   fastStep("Activation", 1, { allowedBrands: allowed.map(candidate => candidate.brandId), publisherControls: publisher }, "Built illustrative request; omitted restricted labels", bidRequest, "bid request");
-  fastStep("SSP auction (Media.net demand + programmatic bids)", 12, bidRequest, decision.baselineInfo ? "Compared category-based bids" : settings.liveComparison ? "Every valid ad ranked by fit × label-adjusted bid; programmatic bid = base × (1 + 0.6 × fit)" : "Media.net demand ranked by fit score × bid · Programmatic buyers bid using the labels", { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, "winner", { api: mockCall("POST", "/auction", bidRequest, { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, 200, 12) });
+  fastStep("SSP auction (Media.net demand + programmatic bids)", 12, bidRequest, decision.baselineInfo ? "Compared category-based bids" : settings.liveComparison ? "Enhanced bid = base bid × (0.5 + 1.5 × fit score). The highest enhanced bid among ads allowed by the safety rules wins." : "Enhanced bid = base bid × (0.5 + 1.5 × fit score). The highest enhanced bid among ads allowed by the safety rules wins.", { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, "winner", { api: mockCall("POST", "/auction", bidRequest, { mediaNetDemand: decision.mediaNetBids, programmaticBuyers: decision.programmaticBids, winner }, 200, 12) });
   fastStep("Ad shown", 4, { winner, channel: inputs.channel }, "Rendered winning creative and its explanation", { brandId: winner.brandId, copy: winner.copy, why: winner.why, monetised: winner.monetised }, "impression");
   fastStep("Logged", 2, { winner: winner.id, tags: decision.loggedCard, mode: servedMode }, "Recorded impression against the shared tag combination", { event: "impression", brandId: winner.brandId, userDataUsed: false }, "event", { effect: "log", api: mockCall("POST", "/events/log", { channel: inputs.channel, topics: decision.loggedCard.topics, moments: decision.loggedCard.moments, riskTier: decision.loggedCard.riskTier, contentType: decision.loggedCard.contentType, mode: servedMode }, { logged: true, paidImpression: winner.monetised }, 200, 2) });
 
   const deep: PipelineStep[] = [];
   let writtenEntry: CacheEntry | null = null;
   if (!cacheHit) {
-    const fetchBlocked = content.crawlerBlocked || inputs.channel === "app";
-    const sentSignals = content.publisherSignals ?? (inputs.channel === "app" && content.contentSignal ? content.topics : []);
-    const fetchSource = fetchBlocked ? sentSignals.length ? "publisher" : "domain category" : inputs.channel === "video" ? "video transcript" : "page text";
-    const fetched = { source: fetchSource, text: fetchBlocked || toggles.hidePageText || inputs.channel === "video" && toggles.noTranscript ? null : content.text.join(" "), signals: fetchBlocked ? sentSignals : undefined };
-    const noAI = lowTraffic || toggles.aiUnavailable || toggles.hidePageText || inputs.channel === "video" && toggles.noTranscript;
-    const language = /[\u0900-\u097f]/.test(toggles.hidePageText || inputs.channel === "video" && toggles.noTranscript ? content.title : content.text.join(" ")) ? "hi" : "en";
+    const fetchBlocked = content.crawlerBlocked;
+    const sentSignals = content.publisherSignals ?? [];
+    const fetchSource = fetchBlocked ? sentSignals.length ? "publisher" : "domain category" : "page text";
+    const fetched = { source: fetchSource, text: fetchBlocked || toggles.hidePageText ? null : content.text.join(" "), signals: fetchBlocked ? sentSignals : undefined };
+    const noAI = lowTraffic || toggles.aiUnavailable || toggles.hidePageText;
+    const language = /[\u0900-\u097f]/.test(toggles.hidePageText ? content.title : content.text.join(" ")) ? "hi" : "en";
     const qualityScore = Math.min(content.qualityScore ?? 1, noAI ? 0.4 : fetchBlocked ? sentSignals.length ? 0.78 : 0.5 : textQuality(content.text.join(" ")));
     const full = contentCard(content);
     if (fetchBlocked) { full.topics = sentSignals.length ? [...sentSignals] : [...guess.topics]; full.risk = Math.max(full.risk, 0.2); }

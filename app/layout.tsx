@@ -9,5 +9,5 @@ const jetBrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jet
 export const metadata: Metadata = { title: "Contextual Moments Layer", description: "Internal prototype · simulated data" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" className={`${inter.variable} ${jetBrainsMono.variable}`}><body><ContextProvider>{children}</ContextProvider></body></html>;
+  return <html lang="en" className={`${inter.variable} ${jetBrainsMono.variable}`}><body><ContextProvider key="web-seven-scenarios-v3">{children}</ContextProvider></body></html>;
 }

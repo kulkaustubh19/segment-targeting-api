@@ -1,72 +1,25 @@
-import { demoBaseline } from "./demoBidding";
-import { creativeFor } from "./creatives";
+import { buyerInventory, moneyRound } from "./inventory";
 import { initialBrands, type CacheEntry, type ContextCard } from "./data";
 import { resolveContent } from "./simulatorData";
-import type { AuctionBid, Decision, DecisionContext, IllustrativeBidRequest, Suitability } from "./decision";
+import type { AuctionBid, Decision, DecisionContext, Suitability } from "./decision";
 import type { PipelinePlan, PipelineSettings, PipelineStep } from "./pipeline";
 import { mockCall } from "./api";
-
-export const baselineBlocklist = ["crash", "killed", "injury", "accident", "death"];
-const categories: Record<string, string> = { sports: "Sports", cricket: "Sports", football: "Sports", food: "Food", recipes: "Food", health: "Health", wellness: "Health", fitness: "Health", finance: "Finance", investing: "Finance", entertainment: "Entertainment", family: "Entertainment", travel: "Travel" };
-const ids: Record<string, string> = { Sports: "IAB17", Food: "IAB8", Health: "IAB7", Finance: "IAB13", Entertainment: "IAB1", Travel: "IAB20" };
-
-// Explicit legacy-feed fixtures. They model missing signals, not an actual platform.
-const legacyMetadata: Record<string, { category?: string; snippet?: string; genericOnly?: boolean; assumption?: string }> = {
-  "stadium-accident": { category: "Travel", snippet: "Stadium visitor guide and fan travel", assumption: "Legacy feed sends a Travel category and a visitor-guide snippet; incident text is missing." },
-  "recipe-app": { genericOnly: true, assumption: "Assumed basic app inventory has generic Food demand only." },
-  "football-us": { genericOnly: true, assumption: "The legacy US Sports pool contains generic demand only." },
-};
-
-export function baselineMetadata(context: Pick<DecisionContext, "inputs" | "entry">) {
-  const content = resolveContent(context.inputs);
-  const legacy = legacyMetadata[content.id];
-  const domainOnly = content.isNew || context.entry.source === "quick_guess" || content.language === "hi" || /[\u0900-\u097f]/.test(content.title) || content.crawlerBlocked;
-  const host = content.url.includes("://") ? new URL(content.url).hostname : "publisher";
-  const domainCategory = /cricket|khel|scoreboard|sundayfield/.test(host) ? "Sports" : /kitchen|recipe|citytable|dealsdump/.test(host) ? "Food" : /health|everyday/.test(host) ? "Health" : /market|money/.test(host) ? "Finance" : /travel|trip|dailybrief/.test(host) ? "Travel" : "Entertainment";
-  const category = domainOnly ? domainCategory : legacy?.category ?? content.topics.map(topic => categories[topic]).find(Boolean) ?? "Entertainment";
-  const scannedText = domainOnly ? host : legacy?.snippet ?? content.title;
-  const blockedKeyword = baselineBlocklist.find(word => new RegExp(`\\b${word}\\b`, "i").test(scannedText)) ?? null;
-  return { category, source: domainOnly ? "domain category only" : legacy?.snippet ? "legacy publisher metadata" : context.inputs.channel === "web" ? "headline + broad category" : "publisher title + category", scannedText, blockedKeyword, genericOnly: domainOnly || legacy?.genericOnly === true, domainOnly, assumptions: ["Assumed legacy contextual workflow.", ...(legacy?.assumption ? [legacy.assumption] : []), ...(domainOnly ? ["Unclassified, non-English and paywalled inventory uses domain-only generic demand."] : [])] };
+export const baselineBlocklist=["shooting","killed","attack","blast","dead"];
+export function baselineDecision(context:DecisionContext):Decision {
+ const content=resolveContent(context.inputs),brands=context.brands??initialBrands,p=context.publisherControls;
+ const keyword=baselineBlocklist.find(word=>new RegExp("\\b"+word+"\\b","i").test(content.title))??null;
+ const hindi=content.language==="hi"||/[\u0900-\u097f]/.test(content.title),newPage=Boolean(content.isNew);
+ const category=hindi||newPage?"General":content.topics.includes("sports")?"Sports":content.topics.includes("food")?"Food":content.topics.includes("science")?"Science":content.topics.includes("technology")?"Technology":"General";
+ const reason=hindi?"Could not read Hindi; default fallback.":newPage?"No category yet; default fallback.":"Matched the broad "+category+" category.";
+ const suitability:Suitability[]=context.deals.filter(deal=>!deal.curated).map((deal):Suitability=>{const brand=brands.find(b=>b.id===deal.brandId)!;const blocked=!p.contextualEnabled||p.blockedBrandIds.includes(brand.id)||p.blockedCategories?.includes(brand.industry)||p.blockedTopics.some(topic=>content.topics.includes(topic));const allowed=!keyword&&!blocked&&deal.enabled;return {brandId:brand.id,brandName:brand.name,industry:brand.industry,dealId:deal.id,allowed,reason:keyword?"Platform: keyword '"+keyword+"' blocked":blocked?"Platform: publisher restriction":"Deal rule: broad-category match",checks:[{layer:"Platform",allowed,reason:keyword?"shared keyword blocklist":"publisher rules"}],fit:null,bid:brand.bid};});
+ const bids:AuctionBid[]=suitability.filter(item=>item.allowed&&buyerInventory.find(b=>b.id===item.brandId)?.broadCategories.includes(category)).map(item=>{const profile=buyerInventory.find(b=>b.id===item.brandId)!;return {id:"basic-"+item.brandId,brandId:item.brandId,name:item.brandName,source:"Programmatic buyers" as const,adCategory:item.industry,baseBid:profile.baseBid,finalBid:moneyRound(profile.baseBid*.8),copy:profile.headline,why:reason,monetised:true};});
+ bids.sort((a,b)=>b.finalBid-a.finalBid);
+ const house:AuctionBid={id:"basic-blocked",brandId:null,name:"No paid ad",source:"Publisher",baseBid:0,finalBid:0,copy:keyword?"No paid ad: page blocked by keyword '"+keyword+"'":"No paid ad: publisher controls applied",why:keyword?"Shared keyword blocklist matched '"+keyword+"'.":"No eligible broad-category buyer.",monetised:false};
+ const winner=bids[0]??house;
+ const unsafe=content.safetyTags.includes("tragedy")&&winner.monetised,kids=content.safetyTags.includes("children")&&["powerup","brewhouse"].includes(winner.brandId??"");
+ const card:ContextCard={url:content.url,title:content.title,topics:[category],moments:[],safetyTags:[],risk:0};
+ return {card,loggedCard:card,riskTier:"Safe",sensitiveWithheld:false,premiumLabels:false,suitability,bidRequest:{illustrative:true,id:"basic-web-request",channel:"web",site:{domain:new URL(content.url).hostname,cattax:1,content:{cat:p.shareTopics?[category]:[]}},imp:[{id:"display",banner:{w:300,h:250}}],regs:{ext:{region:context.inputs.moment.region,sensitive_label_withheld:false}}},dealId:null,mediaNetBids:[],programmaticBids:bids,winner,resultBadge:unsafe?"Unsafe placement":kids?"Unsuitable for kids":keyword?"Keyword blocked":hindi||newPage?"Default fallback":"Broad category only",servedMode:"baseline",baselineInfo:{category,source:hindi||newPage?"default fallback":"broad category",scannedText:content.title,blockedKeyword:keyword,assumptions:["Assumed basic category targeting; simulated inventory."]}};
 }
-
-export function baselineDecision(context: DecisionContext): Decision {
-  const decision = basicDecision(context);
-  return context.liveComparison ? demoBaseline(context, decision) : decision;
-}
-function basicDecision(context: DecisionContext): Decision {
-  const { inputs, deals, publisherControls: publisher } = context;
-  const brands = context.brands ?? initialBrands;
-  const content = resolveContent(inputs);
-  const metadata = baselineMetadata(context);
-  const sharing = publisher.contextualEnabled && publisher.shareTopics && (publisher.shareHealth || metadata.category !== "Health");
-  const card: ContextCard = { url: content.url, title: content.title, topics: [metadata.category], moments: [], safetyTags: [], risk: 0 };
-  const suitability: Suitability[] = deals.filter(deal => !deal.curated).map(deal => {
-    const brand = brands.find(item => item.id === deal.brandId)!;
-    const publisherBlocked = !publisher.contextualEnabled || publisher.blockedBrandIds.includes(brand.id) || publisher.blockedTopics.some(topic => (categories[topic] ?? topic).toLowerCase() === metadata.category.toLowerCase());
-    const reason = metadata.blockedKeyword ? `Platform: keyword '${metadata.blockedKeyword}' blocked` : publisherBlocked ? "Platform: publisher restriction" : !deal?.enabled ? "Deal rule: deal paused" : "Platform: shared keyword check passed";
-    const allowed = !metadata.blockedKeyword && !publisherBlocked && Boolean(deal?.enabled);
-    return { brandId: brand.id, brandName: brand.name, industry: brand.industry, dealId: deal?.id ?? "", allowed, reason, checks: [{ layer: "Platform", allowed, reason: reason.replace(/^[^:]+: /, "") }], fit: null, bid: brand.bid };
-  });
-  const bids: AuctionBid[] = metadata.genericOnly || !sharing ? [] : suitability.filter(item => item.allowed && item.bid > 0).flatMap(item => {
-    const deal = deals.find(deal => deal.id === item.dealId)!;
-    if (!deal.wantedTopics.some(topic => categories[topic] === metadata.category)) return [];
-    const copies: Record<string, string> = { powerup: "Power your game day", flyhigh: "Book your next getaway", brewhouse: "Discover BrewHouse", quickbite: "Food delivered to your door", snackbox: "Make room for snack time", careplus: "Explore everyday wellbeing" };
-    return [{ id: `baseline-${item.brandId}`, brandId: item.brandId, name: item.brandName, source: "Media.net demand" as const, baseBid: item.bid, finalBid: Number((item.bid * 0.65).toFixed(2)), copy: copies[item.brandId] ?? item.brandName, why: `Matched the broad ${metadata.category} category only.`, monetised: true }];
-  }).sort((a, b) => b.finalBid - a.finalBid);
-  const generic: AuctionBid = { id: "baseline-generic", brandId: null, name: metadata.blockedKeyword ? "Publisher house ad" : "Generic ad", source: metadata.blockedKeyword || !publisher.contextualEnabled ? "Publisher" : "Programmatic buyers", baseBid: metadata.blockedKeyword || !publisher.contextualEnabled ? 0 : metadata.domainOnly ? 0.06 : 0.15, finalBid: metadata.blockedKeyword || !publisher.contextualEnabled ? 0 : metadata.domainOnly ? 0.06 : 0.15, copy: metadata.blockedKeyword ? "Explore more useful stories" : metadata.category === "Sports" ? "Catch up on the latest sports" : metadata.category === "Food" ? "Explore everyday food ideas" : "Explore more useful stories", why: metadata.blockedKeyword ? `The shared keyword blocklist matched '${metadata.blockedKeyword}'.` : `Generic ${metadata.category.toLowerCase()} placement from ${metadata.source}.`, monetised: !metadata.blockedKeyword && publisher.contextualEnabled };
-  const mediaNetBids = bids;
-  const programmaticBids = generic.monetised ? [generic] : [];
-  const winner = [...bids, ...programmaticBids].sort((a, b) => b.finalBid - a.finalBid)[0] ?? generic;
-  for (const bid of [...mediaNetBids, ...programmaticBids, winner]) bid.copy = creativeFor(bid, card, "thumbnail").headline;
-  const inventory = { cattax: 1, content: { ...(sharing ? { cat: ids[metadata.category] ? [ids[metadata.category]] : [] } : {}) } };
-  const bidRequest: IllustrativeBidRequest = { illustrative: true, id: "illustrative-baseline-request", channel: inputs.channel, ...(inputs.channel === "app" ? { app: { name: "Publisher app", ...inventory } } : { site: { domain: new URL(content.url).hostname, ...inventory } }), imp: [{ id: "placement-1", ...(inputs.channel === "video" ? { video: { placement: 1 } } : { banner: { w: 300, h: 250 } }) }], regs: { ext: { region: inputs.moment.region, sensitive_label_withheld: false } } };
-  const unsafePlacement = content.safetyTags.some(tag => ["accident", "crash", "violence"].includes(tag)) && winner.monetised;
-  const spotLost = metadata.blockedKeyword === "killed" && content.sentiment === "positive";
-  const missedKids = content.safetyTags.includes("children") && suitability.some(brand => brand.brandId === "brewhouse" && brand.allowed);
-  const resultBadge = unsafePlacement ? "Unsafe placement" : spotLost ? "Spot lost: keyword block" : metadata.blockedKeyword ? "Keyword blocked" : missedKids ? "Kids suitability missed" : metadata.domainOnly ? "Domain fallback" : "Broad category only";
-  return { card, loggedCard: { ...card, topics: sharing ? card.topics : [], safetyTags: [] }, riskTier: "Safe", sensitiveWithheld: false, premiumLabels: false, suitability, bidRequest, dealId: null, mediaNetBids, programmaticBids, winner, resultBadge, servedMode: "baseline", publisherControlApplied: !publisher.shareHealth || !publisher.shareMoment || !publisher.allowMomentDeals, baselineInfo: metadata };
-}
-
 export function buildBaselinePipeline(settings: PipelineSettings, now: number): PipelinePlan {
   const content = resolveContent(settings.inputs);
   const cached = settings.inputs.contentId !== "custom" ? settings.cache[content.url] : undefined;
@@ -84,7 +37,7 @@ export function buildBaselinePipeline(settings: PipelineSettings, now: number): 
   step("fast-1", "Cache lookup", 1, { url: content.url }, hit ? "Cached page category available" : "Cache miss → domain category only", { hit, expired, category: info.category }, "category", { api: mockCall("GET", "/context/page", { url: content.url, mode: "baseline" }, { hit, category: info.category, source: info.source }, 200, 1) });
   step("fast-2", hit ? "HIT: broad category" : "MISS: domain category", hit ? 3 : 1, { source: info.source }, info.scannedText === new URL(content.url).hostname ? "Domain metadata supplies broad category" : "Read broad category and available snippet", { category: info.category, scannedText: info.scannedText }, "category");
   step("fast-3", "Context card", 1, { category: info.category }, "Kept broad category only", { topics: decision.card.topics }, "category");
-  step("fast-type", "Content type", 0, { channel: settings.inputs.channel, category: info.category }, "Used publisher format metadata without a semantic content read", { format: settings.inputs.channel === "web" ? "web page" : settings.inputs.channel === "video" ? "video" : "app screen", category: info.category }, "publisher format");
+  step("fast-type", "Content type", 0, { channel: settings.inputs.channel, category: info.category }, "Used publisher format metadata without a semantic content read", { format: "web page", category: info.category }, "publisher format");
   step("fast-4", "Moment", 0, {}, "not modelled in this baseline", {}, "", { status: "skipped", notInBaseline: true });
   step("fast-5", "Tone & safety", 1, { scannedText: info.scannedText, blocklist: baselineBlocklist }, "Applied one shared keyword blocklist", { brands: decision.suitability }, "allowed brands", { api: mockCall("POST", "/suitability/check", { text: info.scannedText, blocklist: baselineBlocklist, mode: "baseline" }, { brands: decision.suitability }, 200, 1) });
   step("fast-fit", "Ranking", 0, { category: info.category, eligibleBuyers: decision.suitability.filter(brand => brand.allowed).map(brand => brand.brandName) }, "Ranked category match × bid; broad-demand pricing applied in auction", decision.mediaNetBids.map(bid => ({ buyer: bid.name, categoryMatch: 1, bid: bid.baseBid, rankingScore: bid.baseBid })), "ranked demand");

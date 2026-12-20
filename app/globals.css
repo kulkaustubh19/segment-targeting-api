@@ -77,10 +77,6 @@ textarea::placeholder { color: #475569; opacity: 1; }
 .ad-explanation { grid-column: 1/-1; z-index: 3; padding: 8px; border: 1px solid currentColor; border-radius: 6px; font-size: 10px; line-height: 1.4; background: var(--ad-paper); color: var(--ad-ink); }
 .ad-unit:has(.ad-explanation) { height: auto; min-height: 250px; }
 .ad-unit--display { width: 300px; max-width: 100%; min-height: 250px; height: 250px; margin-inline: auto; }
-.ad-unit--native { width: 100%; min-height: 180px; border-radius: 12px; box-shadow: 0 2px 5px #0f172a08; }
-.ad-unit--native .ad-art { padding-right: 5px; }
-.ad-unit--native .ad-headline { font-size: 21px; }
-.ad-unit--video { width: min(100%,440px); margin: auto; min-height: 220px; border: 1px solid #ffffff55; box-shadow: 0 8px 32px #0005; }
 .ad-unit--companion, .ad-unit--thumbnail { grid-template-columns: minmax(0,1fr) 40px; gap: 5px 7px; width: 100%; min-height: 135px; padding: 10px; }
 .ad-unit--companion .ad-brand, .ad-unit--thumbnail .ad-brand { font-size: 10px; gap: 5px; }
 .ad-unit--companion .ad-mark, .ad-unit--thumbnail .ad-mark { width: 19px; height: 19px; font-size: 7px; }
@@ -90,10 +86,6 @@ textarea::placeholder { color: #475569; opacity: 1; }
 .ad-unit--companion .ad-subline, .ad-unit--thumbnail .ad-subline { display: none; }
 .ad-unit--companion .ad-art-spark, .ad-unit--thumbnail .ad-art-spark { display: none; }
 .ad-unit--thumbnail .ad-footer { flex-direction: column; align-items: flex-start; }
-.ad-video-placement { position: relative; display: grid; place-items: center; min-height: 280px; }
-.ad-video-placement > .ad-placement { position: absolute; inset: 12px; display: flex; align-items: center; }
-.ad-video-placement > .ad-placement:has(.ad-unit--companion) { position: absolute; inset: auto 10px 10px; max-width: 310px; }
-.ad-native-placement { margin-top: 16px; border: 1px solid #e2e8f0; border-radius: 14px; padding: 10px; background: #f8fafc; }
 @media (max-width: 639px) {
  .ad-unit--display { width: 320px; height: 100px; min-height: 100px; padding: 7px 9px; grid-template-columns: minmax(0,1fr) 35px; grid-template-rows: 11px auto 1fr auto; gap: 2px 7px; }
  .ad-unit--display .ad-disclosure { font-size: 8px; line-height: 10px; }
@@ -109,8 +101,6 @@ textarea::placeholder { color: #475569; opacity: 1; }
  .ad-unit--display .ad-cta { min-height: 19px; padding: 2px 5px; font-size: 8px; line-height: 10px; }
  .ad-unit--display .ad-why { font-size: 8px; line-height: 10px; padding: 2px 0; }
  .ad-unit--display:has(.ad-explanation) { height: auto; min-height: 100px; }
- .ad-unit--native .ad-headline { font-size: 18px; }
- .ad-unit--video { min-height: 230px; }
 }
 @media (prefers-reduced-motion: reduce) { .ad-unit { animation: none; } }
 .ad-unit--display .ad-headline { font-size: 18px; }

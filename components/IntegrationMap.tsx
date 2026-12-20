@@ -10,7 +10,6 @@ import IntegrationApiInspector from "./IntegrationApiInspector";
 const controls = [
   { key: "hidePageText", label: "Hide page text (headline only)" },
   { key: "noWeatherData", label: "No weather data" },
-  { key: "noTranscript", label: "No transcript" },
   { key: "contextSlow", label: "Context service slow (>10 ms)" },
   { key: "killSwitch", label: "Kill switch: context off" },
 ] as const;
@@ -38,7 +37,7 @@ export default function IntegrationMap({ plan, revealed, playing, finished, base
       <p className="text-[10px] text-slate-600">Hover or tap a block for details</p>
       {badge && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{badge}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        {node("signals", "Publisher / App signals input", "Unfetchable content → Context Service")}
+        {node("signals", "Publisher signals input", "Unfetchable content → Context Service")}
         {node("moment", "Moment Service", "Weather · time · live events per city · refresh every 3 min → Suitability Engine")}
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200 p-3" role="region" aria-label="Ad server integration flow" tabIndex={0}>
@@ -49,7 +48,7 @@ export default function IntegrationMap({ plan, revealed, playing, finished, base
             ["suitability", "Suitability Engine", "Labels + blocked categories → bid filter", false],
             ["demand", "Demand selection", "", true],
             ["enricher", "Bid Request Enricher", "Publisher controls → programmatic buyers", false],
-            ["auction", "SSP auction", "Media.net demand + programmatic bids", true],
+            ["auction", "SSP auction", "Programmatic buyers", true],
             ["serving", "Creative serving", "", true],
             ["logging", "Logging", "", true],
           ].map(([id, title, detail, existing], index) => <div key={String(id)} className="flex items-center gap-2"><div className="w-40">{node(String(id), String(title), String(detail), Boolean(existing))}</div>{index < 7 && <ArrowRight size={15} aria-hidden className="shrink-0 text-slate-500" />}</div>)}

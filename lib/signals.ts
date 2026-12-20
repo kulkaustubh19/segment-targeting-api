@@ -1,68 +1,13 @@
-import { inferContentType, riskTier, runDecision, type AuctionBid, type Decision } from "./decision";
-import type { Brand, CacheEntry, ContextCard } from "./data";
-import type { PipelinePlan, PipelineSettings } from "./pipeline";
+import { inferContentType,riskTier,runDecision,type AuctionBid,type Decision } from "./decision";
+import type { Brand,CacheEntry,ContextCard } from "./data";
+import type { PipelinePlan,PipelineSettings } from "./pipeline";
 import { resolveContent } from "./simulatorData";
-
-export type SignalGroups = {
-  topic: { ready: boolean; values: string[]; source: string; evidence: { label: string; value: string }[] };
-  tone: { ready: boolean; mood: string; tier: "Safe" | "Sensitive" | "Unsafe"; notFor: string[]; blockedBrandIds: string[]; source: string };
-  contentType: { ready: boolean; value: string; source: string };
-  moment: { ready: boolean; values: { label: string; value: string }[]; tags: string[]; source: string };
-  card: ContextCard | null;
-  premiumAllowed: boolean;
-  qualityScore: number;
-  source: CacheEntry["source"];
-};
-
-export function collectSignals(settings: PipelineSettings, brands: Brand[], plan: PipelinePlan | null, revealed: number): SignalGroups {
-  const content = resolveContent(settings.inputs);
-  const visible = plan?.steps.slice(0, revealed) ?? [];
-  const has = (id: string) => visible.some(step => step.id === id && step.status !== "skipped");
-  const fetched = has("deep-2");
-  const fromCache = plan?.cacheHit && plan.fastEntry.source !== "quick_guess" && has("fast-3");
-  const entry = plan?.fastEntry;
-  const card = plan?.decision.card ?? null;
-  const ready = has("fast-2");
-  if (settings.mode === "baseline") return { topic: { ready, values: ready ? card?.topics ?? [] : [], source: plan?.decision.baselineInfo?.source ?? "broad category", evidence: ready ? [{ label: "Scanned metadata", value: plan?.decision.baselineInfo?.scannedText ?? "" }] : [] }, tone: { ready: false, mood: "", tier: "Safe", notFor: [], blockedBrandIds: [], source: "Not in baseline" }, contentType: { ready: false, value: "", source: "Not in baseline" }, moment: { ready: false, values: [], tags: [], source: "Not in baseline" }, card, premiumAllowed: false, qualityScore: 0, source: entry?.source ?? "quick_guess" };
-  const qualityScore = card?.attributes ? card.attributes.qualityScore / 100 : entry?.qualityScore ?? 0;
-  const initialSource = settings.inputs.channel === "app" ? "from app category" : settings.inputs.channel === "video" ? "from title" : "from headline";
-  const source = fromCache && entry?.source === "deep_path" ? "from AI" : (fetched || fromCache) && content.crawlerBlocked ? "from publisher signals" : settings.inputs.channel === "app" && (fetched || fromCache) ? "from app signals" : settings.inputs.channel === "video" && fetched ? "from transcript" : initialSource;
-
-  let evidence: { label: string; value: string }[] = [];
-  if (settings.inputs.channel === "video") {
-    evidence = [{ label: "Title", value: content.title }];
-    if ((fetched || fromCache) && !settings.integrationToggles.noTranscript) evidence.push({ label: "Tags", value: [...content.topics, ...content.safetyTags].join(", ") }, { label: "Transcript", value: content.text.join(" ") });
-  } else if (settings.inputs.channel === "app") {
-    evidence = [{ label: "App category", value: content.category ?? "Unknown" }, { label: "Screen name", value: content.screenName ?? content.title }];
-    if (fetched || fromCache) evidence.push({ label: "App-sent signal", value: content.contentSignal ?? "Unavailable" });
-  } else if (content.crawlerBlocked) {
-    evidence = [{ label: "URL words", value: content.url.split("/").slice(3).join(" ").replaceAll("-", " ") }, { label: "Headline", value: content.title }];
-    if (fetched || fromCache) evidence.push({ label: "Publisher signals", value: content.publisherSignals?.join(", ") ?? "Domain category only" });
-  } else {
-    evidence = [{ label: "URL words", value: content.url.split("/").slice(3).join(" ").replaceAll("-", " ") }, { label: "Headline", value: content.title }];
-    if ((fetched || fromCache) && !settings.integrationToggles.hidePageText) evidence.push({ label: "Text", value: content.text.join(" ") });
-  }
-  const toneReady = has("fast-3");
-  const evaluated = plan?.decision ?? null;
-  const tier = card ? riskTier(card) : "Safe";
-  const blockedBrandIds = evaluated?.suitability.filter(brand => !brand.allowed && !evaluated.suitability.some(item => item.brandId === brand.brandId && item.allowed)).map(brand => brand.brandId) ?? [];
-  const notFor = [...new Set(blockedBrandIds.flatMap(id => { const brand = brands.find(brand => brand.id === id); return brand ? [brand.industry] : []; }))];
-  const contentType = card ? inferContentType(content, card) : "news";
-  const controls = settings.inputs.moment;
-  const tags = evaluated?.card.moments ?? [];
-
-  return {
-    topic: { ready, values: ready ? card?.topics ?? [] : [], source: card?.attributes?.provenance.topic.source ?? ((fetched || fromCache) ? source : initialSource), evidence: ready ? evidence : [] },
-    tone: { ready: toneReady, mood: card?.sentiment ?? (toneReady ? content.sentiment ?? "neutral" : "pending"), tier, notFor, blockedBrandIds, source: card?.attributes?.provenance.riskTier.source ?? source },
-    contentType: { ready: Boolean(fromCache || fetched || has("fast-6")), value: contentType, source: card?.attributes?.provenance.contentType.source ?? source },
-    moment: { ready: has("fast-4"), source: card?.attributes?.provenance.weather.source ?? "from moment controls", tags, values: [{ label: "Weather", value: card?.attributes?.provenance.weather.status === "missing" ? "Unavailable" : controls.weather }, { label: "Time", value: controls.time }, { label: "Live match", value: controls.liveMatch ? "On" : "Off" }, { label: "City", value: controls.city }] },
-    card,
-    premiumAllowed: Boolean(card?.premiumLabels && qualityScore >= 0.6),
-    qualityScore,
-    source: entry?.source ?? "quick_guess",
-  };
+export type SignalGroups={topic:{ready:boolean;values:string[];source:string;evidence:{label:string;value:string}[]};tone:{ready:boolean;mood:string;tier:"Safe"|"Sensitive"|"Unsafe";notFor:string[];blockedBrandIds:string[];source:string};contentType:{ready:boolean;value:string;source:string};moment:{ready:boolean;values:{label:string;value:string}[];tags:string[];source:string};card:ContextCard|null;premiumAllowed:boolean;qualityScore:number;source:CacheEntry["source"]};
+export function collectSignals(settings:PipelineSettings,brands:Brand[],plan:PipelinePlan|null,revealed:number):SignalGroups {
+ const content=resolveContent(settings.inputs),card=plan?.decision.card??null,visible=plan?.steps.slice(0,revealed)??[],has=(id:string)=>visible.some(step=>step.id===id),ready=has("fast-3"),basic=settings.mode==="baseline",attributes=card?.attributes;
+ const blocked=plan?.decision.suitability.filter(item=>!item.allowed)??[];
+ return {topic:{ready:has("fast-2"),values:card?.topics??[],source:basic?"Broad category":plan?.decision.savedDemoLabels?"Saved demo labels · simulated":attributes?.provenance.topic.source??"Headline / URL",evidence:[{label:"Headline",value:content.title},...(!settings.integrationToggles.hidePageText&&ready?[{label:"Page text",value:content.text.join(" ")}]:[])]},tone:{ready:ready&&!basic,mood:card?.sentiment??"neutral",tier:card?riskTier(card):"Sensitive",notFor:[...new Set(blocked.map(item=>item.industry))],blockedBrandIds:blocked.map(item=>item.brandId),source:attributes?.provenance.riskTier.source??"Context card"},contentType:{ready:ready&&!basic,value:card?inferContentType(content,card):"Unknown",source:attributes?.provenance.contentType.source??"Context card"},moment:{ready:has("fast-4")&&!basic,tags:card?.moments??[],source:attributes?.provenance.weather.source??"Moment controls",values:[{label:"Weather",value:settings.integrationToggles.noWeatherData?"Unavailable":settings.inputs.moment.weather},{label:"Time",value:settings.inputs.moment.time},{label:"City",value:settings.inputs.moment.city}]},card,premiumAllowed:plan?.decision.premiumLabels??false,qualityScore:attributes?attributes.qualityScore/100:plan?.fastEntry.qualityScore??0,source:plan?.fastEntry.source??"quick_guess"};
 }
-
 export type PrecisionRow = {
   id: number;
   groups: string;

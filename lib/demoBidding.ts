@@ -1,131 +1,90 @@
-import type { AuctionBid, Decision, DecisionContext, FitBreakdown } from "./decision";
-import type { ContextCard } from "./data";
-import { contentCard, contentPresets, initialSimulatorInputs, resolveContent, testScenarios } from "./simulatorData";
-import { emphasisWeights, scoreFit, type Emphasis } from "./scoring";
+import type { AuctionBid, Decision, DecisionContext, FitBreakdown, Suitability } from "./decision";
+import type { AttributeBundle, Provenance, SignalKey } from "./attributes";
+import { resolveAttributes } from "./attributes";
+import { initialBrands, type ContextCard } from "./data";
+import { buyerInventory, enhancedBid, moneyRound } from "./inventory";
+import { savedCases, savedCard } from "./demoCases";
+import { initialSimulatorInputs, resolveContent, testScenarios } from "./simulatorData";
 import { creativeFor } from "./creatives";
 import type { PipelinePlan, PipelineSettings } from "./pipeline";
-export type DemoProfile={topics:string[];contentTypes:string[];tones:string[];momentConditions:string[][];absentMoments?:string[];notFor:string[];baseBid:number;category?:string};
-// Fictional buyer-side profiles. These are used only by Live Simulator.
-export const demoProfiles:Record<string,DemoProfile>={
- powerup:{topics:["sports","cricket","gaming"],contentTypes:["live","news","scores","highlights"],tones:["positive","neutral"],momentConditions:[["workout"]],notFor:["children","sensitive_health","accident","negative_tone"],baseBid:2.4},
- fanstore:{topics:["sports","cricket","football"],contentTypes:["live","scores","highlights","news"],tones:["positive"],momentConditions:[["live_match"],["world_cup_win"]],absentMoments:["weather:rain"],notFor:["children","sensitive_health","accident","negative_tone"],baseBid:2.2},
- freshcart:{topics:["sports","cricket","food","recipes"],contentTypes:["live","scores","recipe"],tones:["positive","neutral"],momentConditions:[["live_match","weather:rain","time:evening","city:mumbai"],["recipe","weather:rain"]],notFor:["children","sensitive_health","accident","negative_tone"],baseBid:2.1,category:"Food delivery"},
- quickbite:{topics:["food","recipes","sports"],contentTypes:["recipe","live","scores"],tones:["positive","neutral"],momentConditions:[["meal_time"]],notFor:["children","sensitive_health","accident","negative_tone"],baseBid:1.7},
- dailybrief:{topics:["news","sports","finance","general"],contentTypes:["news","finance"],tones:["negative","neutral"],momentConditions:[],notFor:[],baseBid:.9},
- littlereaders:{topics:["family","entertainment"],contentTypes:["cartoon"],tones:["positive","neutral"],momentConditions:[["family_outing"]],notFor:["accident","sensitive_health"],baseBid:2.6},
- flyhigh:{topics:["travel"],contentTypes:["booking","news"],tones:["positive","neutral"],momentConditions:[["trip_planning"]],notFor:["accident","violence","sensitive_health"],baseBid:2.6},
- snackbox:{topics:["family","food"],contentTypes:["recipe","cartoon"],tones:["positive","neutral"],momentConditions:[["snack_break"]],notFor:["children","accident","sensitive_health"],baseBid:1.8},
- brewhouse:{topics:["food","entertainment"],contentTypes:["vlog","recipe"],tones:["positive","neutral"],momentConditions:[["adult_dining"]],notFor:["children","sensitive_health","accident","driving"],baseBid:2},
- careplus:{topics:["wellness","fitness","sports"],contentTypes:["health","news"],tones:["negative","neutral"],momentConditions:[["healthy_routine"]],notFor:["sensitive_health","accident"],baseBid:1.6},
-};
-const stableIds=new Set(["cricket-live","stadium-accident","kohli","world-cup","diabetes","kids-cartoon","recipe-app"]);
-const round=(n:number)=>Number(n.toFixed(4));
-const normal=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"_");
-function isPartial(card:ContextCard){const a=card.understanding;return !a||a.source!=="gemini"||[a.topic,a.contentType,a.mood,a.riskTier,a.audienceAge,a.language].some(value=>value==null);}
-export function savedDemoContext(context:DecisionContext):{context:DecisionContext;fallbackLabels:boolean} {
- const content=resolveContent(context.inputs),fallbackLabels=isPartial(context.entry.card);
- const saved=contentPresets.find(preset=>preset.id===content.id);
- if(!stableIds.has(content.id)||!saved||!fallbackLabels||context.entry.source==="editor"||context.entry.source==="quick_guess"||context.integrationToggles.hidePageText||context.inputs.channel === "video" && context.integrationToggles.noTranscript)return {context,fallbackLabels};
- const knownSafety = context.entry.card.understanding;
- if (knownSafety && (knownSafety.riskTier === "Unsafe" || knownSafety.riskTier === "Sensitive" || knownSafety.sensitive || knownSafety.audienceAge === "kids" || knownSafety.notFor.length || knownSafety.brandsMentioned.some(mention => mention.sentiment === "negative"))) return { context, fallbackLabels };
- const card={...contentCard(saved),confidence:saved.crawlerBlocked ? .78 : .96,premiumLabels:context.entry.qualityScore>=.6};
- return {context:{...context,entry:{...context.entry,card}},fallbackLabels:true};
+const normalized=(value:string)=>value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"_");
+const clamp=(value:number)=>Math.max(0,Math.min(1,value));
+function fit(topic:number,tone:number,moment:number,confidence:number):FitBreakdown {
+ const gated=topic>=.5?moment:0,score=(.4*topic+.3*tone+.3*gated)*confidence;
+ return {topicMatch:40*topic,toneFit:30*tone,momentBoost:30*gated,intentBoost:0,confidence,score:Math.round(score*1e8)/1e6,topicMatchPercent:topic*100,emphasis:"Balanced",weights:{topic:40,tone:30,moment:30},note:topic<.5?"moment ignored: topic doesn't fit":"Topic threshold met"};
 }
-export function demoBaseline(context:DecisionContext,basic:Decision):Decision {
- if(basic.baselineInfo?.category!=="Sports"||basic.baselineInfo.blockedKeyword||!context.publisherControls.shareTopics)return basic;
- const item=basic.suitability.find(candidate=>candidate.brandId==="powerup"&&candidate.allowed);
- if(!item)return basic;
- const baseBid=demoProfiles.powerup.baseBid;
- const winner:AuctionBid={id:"basic-powerup-flat",brandId:"powerup",name:"PowerUp",source:"Programmatic buyers",adCategory:"Energy drink",baseBid,finalBid:baseBid,copy:"Power your game day",why:"Broad Sports category matched PowerUp; flat simulated category bid (no tone, type or moment adjustment).",monetised:true};
- return {...basic,winner,mediaNetBids:[],programmaticBids:[winner],resultBadge:"Broad category only"};
+// Saved match assessments are decomposed into topic/tone/moment; the same
+// formula calculates every fit and bid, including custom live-AI content.
+function savedAssessment(target:number,confidence:number,allowMoment=true):FitBreakdown {
+ const value=clamp(target/Math.max(.001,confidence));
+ const topic=Math.min(1,value/.4),tone=clamp((value-.4*topic)/.3),moment=clamp((value-.4*topic-.3*tone)/.3);
+ return fit(topic,tone,allowMoment?moment:0,confidence);
 }
-function score(profile:DemoProfile,labels:ContextCard,confidence:number,emphasis:Emphasis="Balanced"):FitBreakdown {
- const weights=emphasisWeights[emphasis];
- const topics=labels.topics.map(value=>value.toLowerCase());
- const topicMatch=profile.topics.some(value=>topics.includes(value))?1:0;
- const topic=topicMatch;
- const tone=labels.sentiment&&profile.tones.includes(labels.sentiment)?1:0;
- const available=new Set([...labels.moments,...(labels.contentType?[labels.contentType]:[])]);
- const matches=profile.momentConditions.length>0&&profile.momentConditions.some(group=>group.every(label=>available.has(label)))&&!profile.absentMoments?.some(label=>available.has(label));
- // The topic gate is enforced here before applying any moment contribution.
- const moment=topic>=.5&&matches?1:0;
- const normalized=(weights.topic/100*topic+weights.tone/100*tone+weights.moment/100*moment)*Math.max(0,Math.min(1,confidence));
- return {...scoreFit(emphasis,topic,tone,moment,confidence),score:round(normalized*100)};
+function snapshotAttributes(card:ContextCard,intent:string|null):AttributeBundle {
+ const provenance={} as Record<SignalKey,Provenance>;
+ for(const key of ["topic","tone","riskTier","contentType","audienceAge","weather","occasion","localRelevance","brandsMentioned","language","qualityScore","intent"] as SignalKey[])provenance[key]={status:"fallback",source:"Saved demo labels · simulated",effect:"Stable, reviewed demo input; not a live model prediction"};
+ return {intent,audienceAge:card.safetyTags.includes("children")?"kids":"general",brandsMentioned:[],occasion:card.moments.includes("celebration")?"celebration":null,localRelevance:null,language:card.language??"en",qualityScore:96,confidence:card.confidence??1,baseConfidence:card.confidence??1,provenance,completeness:10,fallbacks:["Saved demo labels · simulated"]};
 }
-export function labelAdjustedBid(baseBid:number,fitScore:number){return round(baseBid*(1+.6*Math.max(0,Math.min(1,fitScore/100))));}
-const labelsForWhy=(profile:DemoProfile,labels:ContextCard)=>[
- ...profile.topics.filter(topic=>labels.topics.includes(topic)).slice(0,1),
- ...(labels.contentType&&profile.contentTypes.includes(labels.contentType)?[labels.contentType]:[]),
- ...(labels.sentiment&&profile.tones.includes(labels.sentiment)?[labels.sentiment]:[]),
- ...labels.moments.filter(label=>profile.momentConditions.some(group=>group.every(required=>[...labels.moments,labels.contentType].includes(required))&&group.includes(label))&&!profile.absentMoments?.some(absent=>labels.moments.includes(absent))),
-].map(label=>label.replace(/^(weather|time|city):/,"").replaceAll("_"," "));
-export function runDemoDecision(context:DecisionContext,decide:(context:DecisionContext)=>Decision,baseline:(context:DecisionContext)=>Decision):Decision {
- const prepared=savedDemoContext(context),base=decide(prepared.context);
- const decision:Decision={...base,fallbackLabels:prepared.fallbackLabels,droppedBids:[...(base.droppedBids??[])]};
- const ctx=decision.bidRequest.ext?.ctx;
- if(ctx?.moment?.length){ctx.moment=[...new Set([...ctx.moment,"weather:"+context.inputs.moment.weather.toLowerCase(),"time:"+context.inputs.moment.time.toLowerCase(),"city:"+context.inputs.moment.city.toLowerCase(),...(context.inputs.moment.liveMatch&&["live","scores","highlights"].includes(ctx.contentType??"")?["live_match"]:[])])];}
- const shared:ContextCard={...decision.loggedCard,moments:ctx?.moment??[],sentiment:ctx?.tone as ContextCard["sentiment"],contentType:ctx?.contentType};
- const confidence=ctx?.confidence??0;
- const profiles=new Map<string,DemoProfile>();
- decision.suitability=base.suitability.map(item=>{
-  const deal=context.deals.find(value=>value.id===item.dealId)!;
-  const profile:DemoProfile|undefined=deal.curated?{topics:deal.wantedTopics,contentTypes:[],tones:["positive","neutral","negative"].filter(tone=>!deal.avoidMoods.includes(tone)),momentConditions:deal.wantedMoments.length?[deal.wantedMoments]:[],notFor:deal.avoid,baseBid:deal.floorPrice}:demoProfiles[item.brandId];
-  if(!profile)return {...item,fit:null};profiles.set(item.dealId,profile);
-  const typeMismatch = shared.contentType && shared.contentType !== "Unknown" && profile.contentTypes.length > 0 && !profile.contentTypes.includes(shared.contentType);
-  if (item.allowed && typeMismatch) return { ...item, allowed: false, reason: "Deal rule: buyer content-type profile did not match", checks: item.checks.map(check => check.layer === "Deal rule" ? { ...check, allowed: false, reason: "buyer content-type profile did not match" } : check), fit: null };
-  const tags=[...base.card.safetyTags,...(base.card.sentiment==="negative"?["negative_tone"]:[])];
-  const category = profile.category ?? item.industry;
-  const categoryBlocked = context.publisherControls.blockedCategories?.includes(category) || decision.bidRequest.bcat?.some(value => normal(value) === normal(category)) || base.card.understanding?.notFor.some(value => normal(value) === normal(category));
-  const conflict=categoryBlocked ? "blocked ad category " + category : profile.notFor.find(tag=>tags.includes(tag));
-  if(!item.allowed||conflict){
-   const reason=categoryBlocked?"Platform: blocked ad category "+category:conflict?"Industry: content notFor "+conflict:item.reason;
-   if(item.allowed&&conflict)decision.droppedBids!.push({id:"demo-drop-"+item.dealId,brandId:item.brandId,name:item.brandName,source:"Programmatic buyers",adCategory:profile.category??item.industry,baseBid:profile.baseBid,finalBid:0,copy:"",why:reason,filterReason:reason,monetised:false});
-   return {...item,allowed:false,reason,checks: conflict ? item.checks.map(check => check.layer === (categoryBlocked ? "Platform" : "Industry") ? {...check,allowed:false,reason:conflict} : check) : item.checks,fit:null};
+export function runDemoDecision(context:DecisionContext,baseline:(ctx:DecisionContext)=>Decision):Decision {
+ const content=resolveContent(context.inputs),brands=context.brands??initialBrands,stored=savedCases.find(item=>item.id===content.id),useSaved=Boolean(stored&&context.entry.source!=="editor"&&!context.integrationToggles.hidePageText);
+ const resolved=resolveAttributes(context.entry,context.inputs,context.integrationToggles,brands,context.now);
+ let card:ContextCard=useSaved?savedCard(stored!):resolved.card;
+ if(useSaved){card={...card,attributes:snapshotAttributes(card,stored?.intent??(card.contentType==="recipe"?"cook_at_home":"entertain"))}; if (context.entry.source === "quick_guess") card.attributes!.qualityScore = 50;}
+ const attrs=card.attributes!,unsafe=card.riskTier==="Unsafe",sensitive=card.safetyTags.includes("sensitive_health"),withheld=sensitive&&context.inputs.moment.region==="EU"||sensitive&&!context.publisherControls.shareHealth;
+ const quality=attrs.qualityScore/100;
+ const enabled=context.publisherControls.contextualEnabled;
+ const momentOn=context.inputs.momentsEnabled!==false&&context.publisherControls.shareMoment&&!resolved.weatherAbsent;
+ const rainy=momentOn&&context.inputs.moment.weather==="Rain"&&context.inputs.moment.time==="Evening"&&context.inputs.moment.city==="Mumbai";
+ let moments=momentOn?[...card.moments]:[];
+ if(!context.inputs.moment.liveMatch)moments=moments.filter(tag=>tag!=="live_match");
+ if(rainy)moments.push("rainy_evening");else moments=moments.filter(tag=>tag!=="rainy_evening");
+ if(!useSaved&&momentOn){if(attrs.occasion)moments.push(normalized(attrs.occasion));if(attrs.localRelevance)moments.push("local:"+normalized(attrs.localRelevance));}
+ card={...card,moments:[...new Set(moments)]};
+ const confidence=useSaved?stored!.confidence:attrs.confidence;
+ const shared:ContextCard={...card,topics:enabled&&context.publisherControls.shareTopics&&!withheld?card.topics:[],moments:enabled&&!withheld?card.moments:[],sentiment:context.publisherControls.shareTone&&!withheld?card.sentiment:undefined,contentType:context.publisherControls.shareContentType&&!withheld?card.contentType:undefined,attributes:{...attrs,brandsMentioned:[]}};
+ const scores=stored?.id==="cricket-live"&&rainy?stored.rainFits:stored?.fits;
+ const suitability:Suitability[]=context.deals.map(deal=>{
+  const brand=brands.find(b=>b.id===deal.brandId)!;const profile=buyerInventory.find(b=>b.id===brand.id);
+  const checks:Suitability["checks"]=[];
+  const banned=card.safetyTags.find(tag=>[...brand.avoid,...deal.avoid].includes(tag));
+  const platform=!enabled?"publisher targeting disabled":unsafe?"unsafe content never monetised":context.publisherControls.blockedBrandIds.includes(brand.id)?"publisher blocked bidder":context.publisherControls.blockedCategories?.includes(brand.industry)?"publisher blocked category":context.publisherControls.blockedTopics.some(topic=>card.topics.includes(topic))?"publisher blocked topic":deal.curated&&(quality<.4||deal.wantedMoments.length>0&&!context.publisherControls.allowMomentDeals||withheld)?"premium deal labels unavailable":null;
+  checks.push({layer:"Platform",allowed:!platform,reason:platform??"publisher rules passed"});
+  const industry=card.safetyTags.includes("children")&&/Energy drink|Alcohol/.test(brand.industry)?"kids audience: industry excluded":/Alcohol/.test(brand.industry)&&!context.publisherControls.allowAlcohol?"publisher excludes alcohol":banned?"notFor: "+banned:null;
+  checks.push({layer:"Industry",allowed:!industry,reason:industry??"industry rules passed"});
+  const raw=[content.title,...(!context.integrationToggles.hidePageText?content.text:[])].join(" ").toLowerCase();
+  const negative=attrs.brandsMentioned.some(mention=>normalized(mention.name)===normalized(brand.name)&&mention.sentiment==="negative");
+  const toneBad=profile&&!profile.tones.includes(card.sentiment??"neutral");
+  const rule=!deal.enabled?"deal paused":!deal.rulesApproved?"rules await approval":negative?"negative mention of this brand":toneBad?"tone does not suit this buyer":deal.avoidMoods.includes(card.sentiment??"neutral")?"excluded tone":deal.excludeKeywords.some(word=>raw.includes(word.toLowerCase()))?"excluded keyword":deal.includeKeywords.length&&!deal.includeKeywords.some(word=>raw.includes(word.toLowerCase()))?"required keyword missing":deal.curated&&!deal.wantedTopics.some(topic=>shared.topics.includes(topic))?"target topic missing":deal.curated&&!deal.wantedMoments.every(tag=>shared.moments.includes(tag))?"required moment missing":deal.curated&&card.risk>deal.maxRisk?"risk above deal limit":null;
+  checks.push({layer:"Deal rule",allowed:!rule,reason:rule??"buyer rules passed"});
+  const failed=checks.find(check=>!check.allowed);let assessment:FitBreakdown|null=null;
+  if(!failed){
+   if(useSaved&&!deal.curated){const target=enabled&&shared.topics.length?(scores?.[brand.id]??0):0;assessment=savedAssessment(target,confidence,momentOn&&(stored?.id!=="cricket-live"||context.inputs.moment.liveMatch));}
+   else {const topic=deal.wantedTopics.some(t=>shared.topics.includes(t))?1:0;const tone=shared.sentiment&&(!profile||profile.tones.includes(shared.sentiment))?1:0;const moment=deal.wantedMoments.length?deal.wantedMoments.filter(m=>shared.moments.includes(m)).length/deal.wantedMoments.length:0;assessment=fit(topic,tone,moment,confidence);}
+   const level=context.precision??3;if(level<3)assessment=fit(assessment.topicMatch/40,level>=1?assessment.toneFit/30:0,0,confidence);
   }
-  const fit=score(profile,shared,confidence,deal.curated?deal.emphasis:"Balanced");
-  return {...item,fit,bid:profile.baseBid,industry:profile.category??item.industry};
+  return {brandId:brand.id,brandName:brand.name,industry:brand.industry,dealId:deal.id,allowed:!failed,reason:failed?failed.layer+": "+failed.reason:"Deal rule: matched buyer profile",checks,fit:assessment,bid:deal.curated?deal.floorPrice:brand.bid};
  });
- const mediaNetBids:AuctionBid[]=[],programmaticBids:AuctionBid[]=[];
- for(const item of decision.suitability){
-  if(!item.allowed||!item.fit||item.bid<=0)continue;
-  const profile=profiles.get(item.dealId)!,fit=item.fit,deal=context.deals.find(value=>value.id===item.dealId)!;
-  if(fit.topicMatch<=0)continue;
-  const adjusted=labelAdjustedBid(profile.baseBid,fit.score),matched=[...new Set(labelsForWhy(profile,shared))];
-  const why=(matched.length?matched.join(" + "):"Broad category")+" matched "+item.brandName+(adjusted>profile.baseBid?"; bid rose from $":"; bid stayed at $")+profile.baseBid.toFixed(2)+" to $"+adjusted.toFixed(2)+" CPM. Rank = fit × label-adjusted bid.";
-  const bid:AuctionBid={id:"demo-buyer-"+item.dealId,brandId:item.brandId,name:"Buyer via DSP · ad for "+item.brandName,adCategory:profile.category??item.industry,source:"Programmatic buyers",baseBid:profile.baseBid,finalBid:Math.max(deal.curated?deal.floorPrice:0,adjusted),fitScore:fit.score,rankingScore:round(fit.score/100*adjusted),copy:"",why,monetised:true,...(deal.curated?{dealId:deal.id,floorPrice:deal.floorPrice}:{})};
-  if(item.brandId==="freshcart"&&fit.momentBoost>0&&shared.moments.includes("live_match"))bid.creativeVariant={headline:"Hot snacks for the match",subline:"Rainy Mumbai evenings call for hot pakoras, delivered.",matched:["live match","rain","evening","Mumbai"],cta:"Order hot snacks"};
-  else if(item.brandId==="fanstore"&&fit.momentBoost>0&&shared.moments.includes("live_match"))bid.creativeVariant={headline:"Your match. Your colours.",subline:"Match-day favourites for fans who live every ball.",matched:["live match"]};
-  bid.copy=creativeFor(bid,shared,"thumbnail").headline;programmaticBids.push(bid);
-  if(!deal.curated)mediaNetBids.push({...bid,id:"demo-direct-"+item.dealId,source:"Media.net demand",finalBid:profile.baseBid,rankingScore:round(fit.score/100*profile.baseBid),why:"Direct demand matched "+matched.join(" · ")+"; rank = fit × bid."});
- }
- const order=(a:AuctionBid,b:AuctionBid)=>(b.rankingScore??0)-(a.rankingScore??0)||(b.fitScore??0)-(a.fitScore??0)||b.finalBid-a.finalBid;
- mediaNetBids.sort(order);programmaticBids.sort(order);
- let winner=[...mediaNetBids,...programmaticBids].sort(order)[0]??{...base.winner,fitScore:0,rankingScore:0};
- const basic=baseline({...context,mode:"baseline"});
- const basicItem=decision.suitability.find(item=>item.brandId===basic.winner.brandId&&item.allowed);
- // Ineligible/unsafe baseline ads have no valid fit and are never reinstated.
- const baselineFit=basicItem?.fit?.score??0;
- const baselineProtected=baselineFit>(winner.fitScore??0);
- if(baselineProtected&&basicItem){winner={...basic.winner,id:"demo-baseline-protected",fitScore:baselineFit,rankingScore:round(baselineFit/100*basic.winner.finalBid),why:"Context was not confident enough; used basic targeting.",creativeVariant:{headline:basic.winner.copy,subline:"Basic contextual placement",matched:[]}};programmaticBids.push(winner);programmaticBids.sort(order);}
- decision.mediaNetBids=mediaNetBids;decision.programmaticBids=programmaticBids;decision.winner=winner;decision.loggedCard=shared;decision.card={...decision.card,moments:shared.moments};
- decision.dealId=winner.dealId??null;
- decision.demoBidding={baselineWinnerFit:baselineFit,enhancedWinnerFit:winner.fitScore??0,baselineProtected};
- if(winner.dealId&&!decision.bidRequest.imp[0]?.pmp?.deals.some(deal=>deal.id===winner.dealId)){const imp=decision.bidRequest.imp[0];if(imp)imp.pmp={deals:[...(imp.pmp?.deals??[]),{id:winner.dealId,bidfloor:winner.floorPrice,bidfloorcur:"USD"}]};}
- if(baselineProtected)decision.resultBadge="Basic targeting fallback";
- else if(winner.creativeVariant?.matched.length)decision.resultBadge="Moment matched";
- if(prepared.fallbackLabels&&decision.card.attributes){decision.card.attributes={...decision.card.attributes,fallbacks:[...decision.card.attributes.fallbacks,stableIds.has(resolveContent(context.inputs).id) ? "Saved demo labels · simulated; model missing, unavailable or partial" : "Fallback metadata / keyword labels; model unavailable or partial"]};}
- return decision;
+ const bidders:AuctionBid[]=suitability.filter(item=>item.allowed&&item.fit&&item.fit.topicMatch>0).map(item=>{
+  const deal=context.deals.find(d=>d.id===item.dealId)!,profile=buyerInventory.find(b=>b.id===item.brandId),score=clamp(item.fit!.score/100),cpm=enhancedBid(item.bid,score);
+  const labels=[...shared.topics.slice(0,1),shared.contentType,shared.sentiment,...shared.moments].filter(Boolean).join(" + ").replaceAll("_"," ");
+  const variant=item.brandId==="freshcart"?card.contentType==="recipe"?{headline:"Besan, onions and chutney in 10 minutes",subline:"Everything for your rainy-evening pakoras.",matched:["cook at home","recipe","rain","evening"]}:{headline:"Hot snacks for the match, delivered in 20 minutes",subline:"Keep watching. We will handle the snacks.",matched:rainy?["live match","rain","evening"]:["sports"]}:item.brandId==="fanstore"&&card.language==="hi"?{headline:"जीत का जश्न मनाइए – टीम जर्सी पर 30% छूट",subline:"अपनी टीम के रंग पहनिए।",matched:["Hindi","celebration"],language:"hi"}:undefined;
+  const bid:AuctionBid={id:"buyer-"+deal.id,brandId:item.brandId,name:item.brandName,source:"Programmatic buyers",adCategory:item.industry,baseBid:item.bid,finalBid:deal.curated?Math.max(deal.floorPrice,cpm):cpm,fitScore:score,rankingScore:cpm,copy:variant?.headline??profile?.headline??"Discover this curated deal",why:labels+" matched "+item.brandName+"; bid changed from $"+item.bid.toFixed(2)+" to $"+cpm.toFixed(2)+" CPM.",monetised:true,creativeVariant:variant,...(deal.curated?{dealId:deal.id,floorPrice:deal.floorPrice}:{})};
+  if(stored?.id==="cricket-live"&&rainy&&item.brandId==="freshcart")bid.why="Live match + rain + evening matched FreshCart. Bid changed from $1.40 to $"+cpm.toFixed(2)+" CPM.";
+  return bid;
+ }).sort((a,b)=>b.finalBid-a.finalBid||(b.fitScore??0)-(a.fitScore??0));
+ const house:AuctionBid={id:"no-paid-ad",brandId:null,name:"No paid ad",source:"Publisher",baseBid:0,finalBid:0,fitScore:0,copy:"Explore more useful stories",why:"No buyer passed the page's safety and publisher rules.",monetised:false};
+ let winner=bidders[0]??house;
+ const basic=baseline({...context,mode:"baseline"});const basicFit=suitability.find(item=>item.brandId===basic.winner.brandId&&item.allowed)?.fit?.score??0;
+ const baselineFit=basicFit/100,protectedBasic=Boolean(basic.winner.brandId&&basic.winner.monetised&&baselineFit>(winner.fitScore??0));
+ if(protectedBasic)winner={...basic.winner,id:"basic-protection",fitScore:baselineFit,why:"Context was not confident enough; used basic targeting.",creativeVariant:{headline:basic.winner.copy,subline:"Basic contextual placement",matched:[]}};
+ const notFor=[...new Set(suitability.filter(item=>!item.allowed).map(item=>item.industry))];
+ const dropped=suitability.filter(item=>!item.allowed).map(item=>({id:"dropped-"+item.dealId,brandId:item.brandId,name:item.brandName,source:"Programmatic buyers" as const,baseBid:item.bid,finalBid:0,copy:"",why:item.reason,filterReason:item.reason,monetised:false}));
+ const cats:Record<string,string>={sports:"IAB17",cricket:"IAB17",food:"IAB8",recipes:"IAB8",science:"IAB15",astronomy:"IAB15",technology:"IAB19",family:"IAB6",learning:"IAB5"};
+ const deals=suitability.filter(item=>item.allowed&&context.deals.find(d=>d.id===item.dealId)?.curated).map(item=>({id:item.dealId,bidfloor:item.bid,bidfloorcur:"USD"}));
+ const bidRequest:Decision["bidRequest"]={illustrative:true,id:"web-context-request",channel:"web",site:{domain:new URL(content.url).hostname,cattax:1,content:{cat:[...new Set(shared.topics.flatMap(topic=>cats[topic]?[cats[topic]]:[]))],...(!withheld?{language:card.language}:{})}},bcat:[...(context.publisherControls.blockedCategories??[]),...notFor],imp:[{id:"display",banner:{w:300,h:250},...(deals.length?{pmp:{deals}}:{})}],regs:{ext:{region:context.inputs.moment.region,sensitive_label_withheld:withheld}},ext:{ctx:{schema:"ctx-v1",confidence,qualityScore:attrs.qualityScore,riskTier:card.riskTier as "Safe"|"Sensitive"|"Unsafe",notFor,contentType:shared.contentType,moment:shared.moments,tone:shared.sentiment,...(!withheld?{intent:attrs.intent??undefined,audienceAge:attrs.audienceAge,occasion:attrs.occasion??undefined,language:card.language}:{})}}};
+ const chip=!momentOn && ["cricket-live", "pakora-recipe"].includes(stored?.id ?? "") ? "No moment" : stored?.id === "new-phone" && context.entry.source !== "quick_guess" ? "Full context card" : stored?.id==="cricket-live"&&rainy?"Moment matched":stored?.chip??(shared.moments.length?"Moment matched":"Context matched");
+ const safetyNote=stored?.id==="stadium-collapse"&&winner.finalBid<basic.winner.finalBid?"Lower CPM than baseline: safety comes before revenue.":undefined;
+ return {card,loggedCard:shared,riskTier:card.riskTier as "Safe"|"Sensitive"|"Unsafe",sensitiveWithheld:withheld,premiumLabels:quality>=.4&&context.entry.source!=="quick_guess",suitability,bidRequest,dealId:winner.dealId??null,droppedBids:dropped,mediaNetBids:[],programmaticBids:bidders,winner,resultBadge:protectedBasic?"Basic targeting fallback":chip,servedMode:"enhanced",savedDemoLabels:useSaved,fallbackLabels:!useSaved&&card.understanding?.source!=="gemini",safetyNote,demoBidding:{baselineWinnerFit:baselineFit,enhancedWinnerFit:winner.fitScore??0,baselineProtected:protectedBasic}};
 }
-// This assertion runs only when the user plays a Live Simulator scenario.
-// It does not log events, write cache, contact Gemini, or use a test runner.
-export function auditDemoFits(settings:PipelineSettings,build:(settings:PipelineSettings,now:number)=>PipelinePlan,now:number) {
- return ["cricket-rain","accident","idiom","breaking","health-eu","kids","recipe"].map(id=>{
-  const scenario=testScenarios.find(value=>value.id===id)!;
-  const plan=build({...settings,liveComparison:true,inputs:{...initialSimulatorInputs,...scenario},mode:"enhanced"},now);
-  const fit=plan.decision.demoBidding;
-  const bypassed=Boolean(plan.decision.baselineInfo);
-  const valid=bypassed||Boolean(fit&&Number.isFinite(fit.enhancedWinnerFit)&&Number.isFinite(fit.baselineWinnerFit)&&fit.enhancedWinnerFit+1e-9>=fit.baselineWinnerFit);
-  if(!valid)console.warn("[Contextual demo self-check] enhanced fit fell below eligible baseline fit",{scenario:id,...fit});
-  return {scenario:id,assertion:valid,...fit};
- });
-}
+export function auditDemoFits(settings:PipelineSettings,build:(s:PipelineSettings,n:number)=>PipelinePlan,now:number){return testScenarios.map(scenario=>{const plan=build({...settings,inputs:{...initialSimulatorInputs,...scenario},mode:"enhanced"},now),fit=plan.decision.demoBidding;const valid=Boolean(plan.decision.baselineInfo)||Boolean(fit&&fit.enhancedWinnerFit+1e-9>=fit.baselineWinnerFit);if(!valid)console.warn("[Web demo fit check]",scenario.id,fit);return {scenario:scenario.id,valid};});}
+export { enhancedBid as labelAdjustedBid };

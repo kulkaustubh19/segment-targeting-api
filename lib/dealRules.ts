@@ -1,12 +1,12 @@
 export type Rules = { avoid: string[]; maxRisk: number; avoidMoods: string[] };
-export const industries = ["Food delivery", "Grocery", "Energy drink", "Alcohol", "Airline", "Kids snacks", "Kids learning", "Health app", "News", "Merchandise"] as const;
-export const avoidOptions = ["alcohol", "violence", "accident", "crash", "injury", "sensitive_health", "children", "aviation_incident", "disaster", "medical_claims", "driving", "food_poisoning", "negative_tone", "family"];
-export const topicOptions = ["sports", "cricket", "football", "food", "recipes", "family", "entertainment", "travel", "health", "wellness", "fitness", "finance", "investing", "gardening", "gaming", "news", "merchandise"];
+export const industries = ["Sports streaming", "Grocery", "Tea", "Merchandise", "News", "Airline", "Children's books", "Energy drink", "Alcohol", "Outdoor optics", "Electronics store", "Marketplace"] as const;
+export const avoidOptions = ["alcohol", "violence", "accident", "crash", "injury", "sensitive_health", "children", "aviation_incident", "disaster", "medical_claims", "driving", "food_poisoning", "negative_tone", "family", "tragedy"];
+export const topicOptions = ["sports", "cricket", "football", "food", "recipes", "family", "learning", "travel", "science", "astronomy", "technology", "news", "merchandise", "general"];
 export const momentOptions = ["rainy_evening", "match_night", "snow_day", "meal_time", "live_match", "celebration", "festival", "weekend_cooking", "trip_planning", "family_outing", "hot_day"];
 export const moodOptions = ["positive", "neutral", "negative"];
 export const normalize = (text: string) => text.trim().toLowerCase().replace(/\s+/g, "_");
 export const splitKeywords = (text: string) => [...new Set(text.split(",").map(word => word.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
-export function industryCeiling(industry: string) { return industry === "Alcohol" ? 0.15 : industry === "Kids snacks" ? 0.2 : industry === "Energy drink" ? 0.25 : industry === "Health app" || industry === "Other" ? 0.45 : 0.3; }
+export function industryCeiling(industry: string) { return industry === "Alcohol" ? 0.15 : industry === "Children's books" ? 0.2 : industry === "Energy drink" ? 0.25 : industry === "News" || industry === "Marketplace" ? 0.45 : 0.3; }
 export function safetyCeiling(industry: string, safety: string) { return Math.min(industryCeiling(industry), safety === "Strict" ? 0.15 : 0.3); }
 export function parseRules(text: string, ceiling: number): Rules {
   const lower = text.toLowerCase();

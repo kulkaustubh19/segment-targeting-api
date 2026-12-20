@@ -14,14 +14,14 @@ function NumberInput({label,value,onChange,min=0,max}:{label:string;value:number
 const phases=[{name:"Discovery",why:"Measure fresh-page gap and over-blocking in logs.",exit:"Gap confirmed."},{name:"Shadow ~5%",why:"New pipeline runs alongside and logs what it would do; real ads unchanged.",exit:"Lookup <10 ms, cache hit ≥85%, label accuracy ≥90%, cost in budget."},{name:"A/B ~10%",why:"Traffic split: A current logic, B new pipeline; compares real eCPM, CTR, safety.",exit:"Significant eCPM lift, 0 safety incidents, no timeout increase."},{name:"Scale (25% → 50% → 100%)",why:"Gradual increase with kill switch ready.",exit:"Monitor safety, latency and cost."}];
 export default function Analytics() {
  const store=useContextStore();
- const [view,setView]=useState("Brand view"),[selection,setSelection]=useState("brand:quickbite");
+ const [view,setView]=useState("Brand view"),[selection,setSelection]=useState("brand:freshcart");
  const [assumptions,setAssumptions]=useState<Assumptions>(()=>({...defaultAssumptions,mix:[...defaultAssumptions.mix]}));
  const [planner,setPlanner]=useState({lift:3,variation:30,ab:10,shadow:5});
  const [clock]=useState(()=>Date.now());
  const totalMix=assumptions.mix.reduce((n,v)=>n+v,0),valid=Math.abs(totalMix-100)<0.0001;
  const report=useMemo(()=>trafficReport({cache:store.cache,deals:store.deals,brands:store.brands,publisherControls:store.publisherControls,integrationToggles:store.integrationToggles},valid?assumptions:{...assumptions,mix:assumptions.mix.map(()=>0)},Object.values(store.metrics),clock),[store.cache,store.deals,store.brands,store.publisherControls,store.integrationToggles,store.metrics,assumptions,valid,clock]);
  const dealId=selection.startsWith("deal:")?selection.slice(5):undefined;
- const brandId=dealId?store.deals.find(deal=>deal.id===dealId)?.brandId??"quickbite":selection.slice(6);
+ const brandId=dealId?store.deals.find(deal=>deal.id===dealId)?.brandId??"freshcart":selection.slice(6);
  const selected=report.rows.filter(row=>row.mode==="enhanced" && (dealId?row.dealId===dealId:row.brandId===brandId));
  const brand=summarize(selected,assumptions.conversion),enhanced=report.enhanced,baseline=report.baseline;
  const blocked=report.rows.filter(row=>row.mode==="enhanced").reduce((n,row)=>n+Number(dealId?row.blockedDealIds.includes(dealId):row.blockedIds.includes(brandId))*row.requests,0);

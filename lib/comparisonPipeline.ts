@@ -1,7 +1,8 @@
+import { fitFormula, enhancedFormula } from "./inventory";
 import { auditDemoFits } from "./demoBidding";
 import { buildPipeline, type PipelinePlan, type PipelineSettings, type PipelineStep } from "./pipeline";
 
-export const comparisonStages = ["Ad request", "Cache lookup", "Context", "Content type", "Moment", "Pre-bid: labels + blocked categories", "Ranking", "Activation", "Bid filter", "SSP auction (Media.net demand + programmatic bids)", "Ad shown"];
+export const comparisonStages = ["Ad request", "Cache lookup", "Context", "Content type", "Moment", "Pre-bid: labels + blocked categories", "Ranking", "Activation", "Bid filter", "SSP auction (programmatic buyers)", "Ad shown"];
 const fastIds = [["fast-0"], ["fast-1"], ["fast-2", "fast-3"], ["fast-type"], ["fast-4"], ["fast-5"], ["fast-fit"], ["fast-6"], ["fast-filter"], ["fast-7"], ["fast-8", "fast-9"]];
 export type ComparisonFrame = { column: number; baselineSteps: PipelineStep[]; enhancedSteps: PipelineStep[]; deepSteps: PipelineStep[] };
 export type ComparisonRun = { baseline: PipelinePlan; enhanced: PipelinePlan; frames: ComparisonFrame[] };
@@ -14,7 +15,7 @@ export function buildComparison(settings: PipelineSettings, now = Date.now()): C
   const fast = enhanced.steps.filter(step => step.path === "fast");
   if (!enhanced.decision.baselineInfo) {
     fast.push({ id: "fast-type", path: "fast", name: "Content type", position: 3, status: "done", ms: 0, received: enhanced.fastEntry.card, did: "Read content type from the context card", passed: { contentType: enhanced.card.contentType }, arrow: "content type" });
-    fast.push({ id: "fast-fit", fallbacks: enhanced.decision.card.attributes?.fallbacks ?? [], path: "fast", name: "Fit score", position: 6, status: "done", ms: 0, received: { eligibleBidders: enhanced.decision.suitability.filter(item => item.allowed).map(item => item.brandName) }, did: settings.liveComparison ? "Fit = (0.4 topic + 0.3 tone + 0.3 moment) × confidence; moment requires topic match ≥ 0.5. Buyer bid = base × (1 + 0.6 × fit). Every ad ranks by fit × its adjusted bid. Safety filters first; baseline fit safeguard last." : "Topic 40% · Tone 30% · Moment 30% — starting weights (assumed, tuned from results). Deal emphasis overrides these weights. Suitability filters first; moment ignored: topic doesn't fit when topic match is below 50%.", passed: enhanced.decision.suitability.filter(item => item.allowed).map(item => ({ bidder: item.brandName, fit: item.fit })), arrow: "ranked demand" });
+    fast.push({ id: "fast-fit", fallbacks: enhanced.decision.card.attributes?.fallbacks ?? [], path: "fast", name: "Fit score", position: 6, status: "done", ms: 0, received: { eligibleBidders: enhanced.decision.suitability.filter(item => item.allowed).map(item => item.brandName) }, did: fitFormula + " " + enhancedFormula, passed: enhanced.decision.suitability.filter(item => item.allowed).map(item => ({ bidder: item.brandName, fit: item.fit })), arrow: "ranked demand" });
   }
   fast.push({ id: "fast-filter", fallbacks: enhanced.decision.card.attributes?.fallbacks ?? [], path: "fast", name: "Bid filter", position: 7, status: "done", ms: enhanced.decision.baselineInfo ? 0 : 1, received: { returned: [...enhanced.decision.mediaNetBids, ...enhanced.decision.programmaticBids], nonCompliantCreativeTests: enhanced.decision.droppedBids ?? [] }, did: "Checked returned ad categories against Platform / Industry / Deal rule restrictions; dropped clashes before auction", passed: { accepted: [...enhanced.decision.mediaNetBids, ...enhanced.decision.programmaticBids], dropped: enhanced.decision.droppedBids ?? [] }, arrow: "filtered bids" });
   const basicFilter: PipelineStep = { id: "fast-filter", path: "fast", name: "Bid filter", position: 7, status: "done", ms: 0, received: baseline.decision.programmaticBids, did: "Assumed baseline category filter; no meaning-based exclusions", passed: baseline.decision.programmaticBids, arrow: "basic bids" };
@@ -26,28 +27,21 @@ export function buildComparison(settings: PipelineSettings, now = Date.now()): C
 }
 
 export function comparisonChange(run: ComparisonRun): string {
-  const before = run.baseline.decision, after = run.enhanced.decision;
-  if (run.enhanced.integrationBadge) return `${run.enhanced.integrationBadge}; both flows use basic context.`;
-  if (after.resultBadge === "Blocked: unsafe") return "Unsafe placement prevented.";
-  if (before.resultBadge.includes("Spot lost")) return "Positive language understood; ad spot recovered.";
-  if (after.sensitiveWithheld) return "Sensitive labels withheld; industry rules applied.";
-  if (after.resultBadge.includes("Low quality")) return "Low-quality inventory receives no premium labels.";
-  if (after.resultBadge === "Language handled") return "Hindi understood beyond domain metadata.";
-  if (before.resultBadge === "Kids suitability missed") return "Kids content excludes alcohol demand.";
-  if (!run.baseline.cacheHit) return "Quick context serves now; a background read prepares the next visit.";
-  return before.winner.brandId !== after.winner.brandId ? "Context and moment change the winning ad." : "Same winner; the context layer applies richer checks.";
+ if (run.enhanced.integrationBadge) return run.enhanced.integrationBadge;
+ const badge=run.enhanced.decision.resultBadge;
+ if (badge==="Safety rule applied") return "Tragedy labels exclude unsuitable buyers; verified news replaces the energy-drink ad.";
+ if (badge==="Industry rule applied") return "Kids audience excludes beer and energy-drink ads.";
+ if (badge==="Hindi creative") return "Hindi celebration labels select a Hindi jersey creative.";
+ if (badge==="Safe page recovered") return "Meaning-based safety recognises astronomy; the keyword block lost this safe page.";
+ if (badge.startsWith("Quick estimate")) return "A quick URL/headline estimate serves now; the full read runs in the background.";
+ if (badge==="Intent + moment matched") return "Cook-at-home intent and rainy-evening context select ingredients over beer.";
+ return "Live-match and moment labels change bids and the winning creative.";
 }
-
-export function stageDifference(run: ComparisonRun, column: number): string | null {
-  if (run.enhanced.decision.baselineInfo) return null;
-  const before = run.baseline.decision, after = run.enhanced.decision;
-  if (column === 2 && JSON.stringify(before.card.topics) !== JSON.stringify(after.card.topics)) return "richer labels";
-  if (column === 4 && after.card.moments.length) return "moment matched";
-  if (column === 5) {
-    if (after.resultBadge === "Spot recovered") return "spot recovered";
-    if (before.suitability.some(item => item.brandId === "flyhigh" && item.allowed) && after.suitability.some(item => item.brandId === "flyhigh" && !item.allowed)) return "airline blocked here";
-    if (JSON.stringify(before.suitability.filter(item => !item.allowed).map(item => item.brandId)) !== JSON.stringify(after.suitability.filter(item => !item.allowed).map(item => item.brandId))) return "bidder rules applied";
-  }
-  if (column === 9 && (before.winner.brandId !== after.winner.brandId || before.winner.finalBid !== after.winner.finalBid)) return "auction outcome changed";
-  return null;
+export function stageDifference(run:ComparisonRun,column:number):string|null {
+ if(run.enhanced.decision.baselineInfo)return null;
+ if(column===2)return "rich labels vs broad category";
+ if(column===4&&run.enhanced.decision.card.moments.length)return "moment labels";
+ if(column===5&&["Safety rule applied","Industry rule applied","Safe page recovered"].includes(run.enhanced.decision.resultBadge))return "meaning-based safety";
+ if(column===9&&run.enhanced.winner.brandId!==run.baseline.winner.brandId)return "label-adjusted bid wins";
+ return null;
 }

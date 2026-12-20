@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Info, Monitor, Pause, Play, RotateCcw, ShieldCheck, Smartphone, Video } from "lucide-react";
+import { ArrowRight, Info, Pause, Play, RotateCcw, ShieldCheck } from "lucide-react";
 import { tagCombinationKey } from "@/lib/data";
 import { buildComparison, type ComparisonRun } from "@/lib/comparisonPipeline";
 import { cities, weatherOptions, timeOptions, type MomentControls, contentPresets, resolveContent, testScenarios, type SimulatorInputs } from "@/lib/simulatorData";
@@ -27,7 +27,7 @@ import AIBadge from "./AIBadge";
 import { liveInput } from "@/lib/liveInput";
 import PublisherControls from "./PublisherControls";
 
-const channelOptions = [{ id: "web", label: "Web", icon: Monitor }, { id: "video", label: "Video", icon: Video }, { id: "app", label: "App", icon: Smartphone }] as const;
+
 
 export default function LiveSimulator() {
   const store = useContextStore();
@@ -35,7 +35,7 @@ export default function LiveSimulator() {
   useEffect(() => { resetFailureModes(); }, [resetFailureModes]);
   const inputs = store.simulatorInputs;
   const { channel, contentId, customText, moment } = inputs;
-  const [shortcutId, setShortcutId] = useState("");
+  const [shortcutId, setShortcutId] = useState("cricket-live");
   // Mount the editor only after opening it on the client, so writing extensions
   // cannot mutate a server-rendered textarea before React hydrates it.
   const [analysing, setAnalysing] = useState(false);
@@ -90,7 +90,7 @@ export default function LiveSimulator() {
     const next = revealed + 1;
     setRevealed(next);
     if (next === activeRun.frames.length) {
-      store.logImpression(impressionId.current, active.servedMode, active.decision.loggedCard, { dealId: active.winner.dealId, brandId: active.winner.brandId, cpm: active.winner.finalBid, monetised: active.winner.monetised, safetyIncident: active.decision.resultBadge === "Unsafe placement", spotRecovered: active.decision.resultBadge === "Spot recovered" });
+      store.logImpression(impressionId.current, active.servedMode, active.decision.loggedCard, { scenarioId: content.id, dealId: active.winner.dealId, brandId: active.winner.brandId, cpm: active.winner.finalBid, monetised: active.winner.monetised, safetyIncident: active.decision.resultBadge === "Unsafe placement", spotRecovered: active.decision.resultBadge === "Safe page recovered" });
       setPlaying(false);
     }
     window.setTimeout(() => { executionLock.current = false; }, 0);
@@ -109,21 +109,21 @@ export default function LiveSimulator() {
   const contextSignals = <SignalsCollected signals={signals} baseline={baselineActive} momentsEnabled={inputs.momentsEnabled !== false} embedded />;
   const displayedDecision = selectedRow?.decision ?? plan?.decision;
   const displayedWinner = displayedDecision?.winner;
-  const creativeFormat: CreativeFormat = channel === "video" ? "video" : channel === "app" ? "native" : "display";
+  const creativeFormat: CreativeFormat = "display";
 
   function serveLadderRow(row: PrecisionRow) {
     if (finished && row.ready) setSelectedRow(row);
   }
 
   function clickAd() {
-    if (clicked || !displayedDecision || selectedRow) return;
+    if (clicked || !displayedDecision || selectedRow || !displayedWinner?.monetised) return;
     const id = impressionId.current;
     store.logClick(id);
     store.recordApiCall(mockCall("POST", "/events/log", { event: "click", impressionId: id, tagCombination: tagCombinationKey(displayedDecision.servedMode, displayedDecision.loggedCard), userDataUsed: false }, { logged: true }, 200, 2));
     setClicked(true);
   }
 
-  const displayedAd = finished && plan && displayedWinner && displayedDecision ? <div key={impressionId.current + ":" + (selectedRow?.id ?? "full")} className="ad-placement flex-col gap-2" aria-label="Served ad" aria-live="polite">{displayedDecision.fallbackLabels && <span className="mb-2 inline-block rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900" title="Safe fallback labels used; saved snapshots keep the seven demo scenarios stable.">Fallback labels</span>}<AdCreative data={creativeFor(displayedWinner, displayedDecision.loggedCard, creativeFormat)} onClick={selectedRow ? undefined : clickAd} clicked={selectedRow ? false : clicked} preview={Boolean(selectedRow)} /></div> : undefined;
+  const displayedAd = finished && plan && displayedWinner && displayedDecision ? <div key={impressionId.current + ":" + (selectedRow?.id ?? "full")} className="ad-placement flex-col gap-2" aria-label="Served ad" aria-live="polite">{displayedDecision.savedDemoLabels && <span className="mb-2 inline-block rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900" title="Saved, simulated label assessments keep the seven web examples stable.">Saved demo labels</span>}<AdCreative data={creativeFor(displayedWinner, displayedDecision.loggedCard, creativeFormat)} onClick={selectedRow ? undefined : clickAd} clicked={selectedRow ? false : clicked} preview={Boolean(selectedRow)} />{displayedDecision.safetyNote && <p className="mt-3 text-xs font-semibold text-amber-900">{displayedDecision.safetyNote}</p>}</div> : undefined;
   const basicAd = finished && run ? <div key={impressionId.current + ":basic"} className="ad-placement" aria-label="Basic contextual ad"><AdCreative data={creativeFor(run.baseline.winner, run.baseline.decision.loggedCard, creativeFormat)} preview /></div> : undefined;
 
   return <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
@@ -135,9 +135,10 @@ export default function LiveSimulator() {
         store.putCache(adapted.entry); setShortcutId("");
         store.setSimulatorInputs({ ...inputs, channel: nextChannel, contentId: "live", liveContent: adapted.content, customText: "" });
       }} />
-      <div className="mt-4 flex flex-wrap gap-1.5" aria-label="Channel">{channelOptions.map(({ id, label, icon: Icon }) => <button key={id} type="button" disabled={busy} aria-pressed={channel === id} onClick={() => updateInputs({ channel: id, contentId: contentPresets.find(item => item.channel === id)!.id })} className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold ${channel === id ? "border-indigo-200 bg-[#EEF2FF] text-[#3730A3]" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}><Icon size={15} aria-hidden />{label}</button>)}</div>
-      <label className="mt-4 block text-xs font-semibold text-slate-600">{channel === "web" ? "Web article" : channel === "video" ? "Video preset" : "App preset"}<select className="field mt-1.5" value={contentId} disabled={busy} onChange={event => { updateInputs({ contentId: event.target.value }); const item = contentPresets.find(preset => preset.id === event.target.value); if (item?.isNew) store.invalidateCache(item.url); }} >{contentPresets.filter(item => item.channel === channel).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}{contentId === "live" && <option value="live">Your analysed content</option>}</select></label>
+      <p className="mt-3 text-[11px] text-slate-500">Videos and apps: later phase (P2)</p>
+      <label className="mt-4 block text-xs font-semibold text-slate-600">Web article<select className="field mt-1.5" value={contentId} disabled={busy} onChange={event => { updateInputs({ contentId: event.target.value }); const item = contentPresets.find(preset => preset.id === event.target.value); if (item?.isNew) store.invalidateCache(item.url); }} >{contentPresets.filter(item => item.channel === channel).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}{contentId === "live" && <option value="live">Your analysed content</option>}</select></label>
 
+      {content.id === "cricket-live" && <label className="mt-4 flex items-center gap-2 text-xs font-semibold"><input type="checkbox" role="switch" className="size-4 accent-indigo-700" disabled={busy} checked={moment.weather === "Rain" && moment.time === "Evening" && moment.city === "Mumbai"} onChange={event => updateInputs({ useLiveWeather: false, weatherUnavailable: false, moment: { ...moment, city: "Mumbai", weather: event.target.checked ? "Rain" : "Clear", time: "Evening", liveMatch: true } })}/>Rainy evening, Mumbai <SimulatedTag/></label>}
       <details className="mt-5 border-t border-slate-100 pt-4"><summary className="cursor-pointer text-xs font-semibold text-slate-600">Adjust moment</summary><LiveWeatherControl city={moment.city} enabled={Boolean(inputs.useLiveWeather)} disabled={busy} onToggle={enabled => updateInputs({ useLiveWeather: enabled, liveWeather: undefined, weatherUnavailable: enabled })} onWeather={weather => { reset(); store.setSimulatorInputs({ ...inputs, liveWeather: weather ?? undefined, weatherUnavailable: !weather, moment: weather ? { ...moment, weather: weather.weather, time: weather.timeOfDay } : moment }); }} onCall={(request, response, status, latency) => store.recordApiCall(mockCall("POST", "/api/weather", request, response, status, latency))} /><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{([{ label: "City", key: "city", options: cities }, { label: "Weather", key: "weather", options: weatherOptions }, { label: "Time", key: "time", options: timeOptions }, { label: "Region", key: "region", options: ["IN", "EU", "US"] }] as const).map(({ label, key, options }) => <label key={key} className="text-xs font-semibold text-slate-600">{label}<select className="field mt-1.5" value={moment[key]} disabled={busy || Boolean(inputs.useLiveWeather && (key === "weather" || key === "time"))} onChange={event => updateMoment({ [key]: event.target.value } as Partial<MomentControls>)}>{options.map(value => <option key={value}>{value}</option>)}</select></label>)}</div><div className="mt-3 flex flex-wrap gap-4"><label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" role="switch" checked={inputs.momentsEnabled !== false} disabled={busy} onChange={event => updateInputs({ momentsEnabled: event.target.checked })} className="size-4 accent-indigo-700" />Use moment signals</label><label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" role="switch" checked={moment.liveMatch} disabled={busy} onChange={event => updateMoment({ liveMatch: event.target.checked })} className="size-4 accent-indigo-700" />Live match</label></div></details>
       <div className="mt-4"><span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"><ShieldCheck size={13} aria-hidden />No user data used</span></div>
       <div className="mt-5 flex flex-wrap gap-2"><button type="button" disabled={analysing || customEmpty || finished} onClick={() => setPlaying(!playing)} className="btn-primary">{playing ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}{playing ? "Pause" : "Play"}</button><button type="button" className="btn-secondary" disabled={analysing || customEmpty || finished} onClick={() => { setPlaying(false); advance(); }}>Next<ArrowRight size={15} aria-hidden /></button><button type="button" className="btn-secondary" disabled={analysing} onClick={() => { reset(); resetFailureModes(); }}><RotateCcw size={15} aria-hidden />Reset</button>{finished && <button type="button" className="btn-secondary" onClick={() => { reset(); setPlaying(true); }}>Replay as next visitor<ArrowRight size={15} aria-hidden /></button>}</div>

@@ -85,14 +85,14 @@ export function ContextProvider({ children }: { children: ReactNode }) {
     const key = (dealId ?? brandId) + ":" + id;
     if (dealId && !deals.some(deal => deal.id === dealId && deal.brandId === brandId)) return false;
     if (!suggestion || !brand || suggestionReviews[key]) return false;
-    if (id === "quickbite-moment-led") {
-      if (brandId !== "quickbite") return false;
+    if (id === "freshcart-moment-led") {
+      if (brandId !== "freshcart") return false;
       if (status === "approved") {
         if (!deals.some(deal => deal.brandId === brandId && (!dealId || deal.id === dealId) && deal.curated && deal.enabled && deal.rulesApproved)) return false;
         setDeals(previous => previous.map(deal => deal.brandId === brandId && deal.curated && deal.enabled && deal.rulesApproved ? { ...deal, emphasis: "Moment-led" } : deal));
       }
     }
-    if (status === "approved" && id !== "quickbite-moment-led") {
+    if (status === "approved" && id !== "freshcart-moment-led") {
       setDeals(previous => previous.map(deal => deal.brandId !== brandId || dealId && deal.id !== dealId ? deal : id === "rainy-cricket" ? { ...deal, emphasis: "Moment-led" } : id === "commute-morning" ? { ...deal, excludeKeywords: [...new Set([...deal.excludeKeywords, "commute morning", "morning commute"])] } : { ...deal, avoidMoods: deal.avoidMoods.filter(mood => mood !== "positive"), avoid: deal.avoid.filter(tag => tag !== "injury") }));
     }
     const result = status === "approved" ? suggestion.result + " · " + suggestion.impact : "Rejected · no buyer action queued";
@@ -155,17 +155,17 @@ export function ContextProvider({ children }: { children: ReactNode }) {
     addChange("Publisher controls updated", "publisher");
   }
   function setMode(next: Mode) { setModeState(next); addChange("Mode changed", next); }
-  const resetFailureModes = useCallback(() => setIntegrationToggles(previous => ({ ...previous, contextSlow: false, killSwitch: false, weatherFeedDown: false, hidePageText: false, noWeatherData: false, noTranscript: false })), []);
+  const resetFailureModes = useCallback(() => setIntegrationToggles(previous => ({ ...previous, contextSlow: false, killSwitch: false, weatherFeedDown: false, hidePageText: false, noWeatherData: false })), []);
   function updateIntegrationToggles(changes: Partial<IntegrationToggles>) {
     setIntegrationToggles(previous => ({ ...previous, ...changes }));
     addChange("Integration toggles updated", Object.keys(changes).join(", "));
   }
   function logImpression(id: string, servedMode: Mode, card: ContextCard, attribution?: ImpressionAttribution) {
     const brandId = attribution?.brandId ?? null;
-    const key = JSON.stringify([brandId, attribution?.dealId ?? null, tagCombinationKey(servedMode, card)]);
+    const key = JSON.stringify([attribution?.scenarioId ?? "custom", brandId, attribution?.dealId ?? null, tagCombinationKey(servedMode, card)]);
     setMeasurement(previous => {
       if (previous.impressions[id]) return previous;
-      const bucket = previous.metrics[key] ?? { key, brandId, dealId: attribution?.dealId, monetised: attribution?.monetised ?? false, mode: servedMode, tone: card.sentiment ?? "withheld", spend: 0, safetyIncidents: 0, spotsRecovered: 0, topics: [...card.topics], moments: [...card.moments], riskTier: card.riskTier ?? "withheld", contentType: card.contentType ?? "withheld", notFor: [...(card.notFor ?? [])], impressions: 0, clicks: 0 };
+      const bucket = previous.metrics[key] ?? { key, scenarioId: attribution?.scenarioId, brandId, dealId: attribution?.dealId, monetised: attribution?.monetised ?? false, mode: servedMode, tone: card.sentiment ?? "withheld", spend: 0, safetyIncidents: 0, spotsRecovered: 0, topics: [...card.topics], moments: [...card.moments], riskTier: card.riskTier ?? "withheld", contentType: card.contentType ?? "withheld", notFor: [...(card.notFor ?? [])], impressions: 0, clicks: 0 };
       return { impressions: { ...previous.impressions, [id]: { key, clicked: false } }, metrics: { ...previous.metrics, [key]: { ...bucket, impressions: bucket.impressions + 1, spend: bucket.spend + (attribution?.monetised ? Math.max(0, attribution.cpm) / 1000 : 0), safetyIncidents: bucket.safetyIncidents + Number(attribution?.safetyIncident ?? false), spotsRecovered: bucket.spotsRecovered + Number(attribution?.spotRecovered ?? false) } } };
     });
   }

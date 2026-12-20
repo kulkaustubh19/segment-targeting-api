@@ -4,7 +4,7 @@ import { runDecision } from "./decision";
 import type { PipelineSettings } from "./pipeline";
 import type { MetricBucket, Mode } from "./data";
 
-export const trafficScenarioIds = ["cricket-rain", "accident", "idiom", "breaking", "health-eu", "kids", "recipe"];
+export const trafficScenarioIds = ["cricket-live", "pakora-recipe", "stadium-collapse", "hindi-victory", "meteor-shower", "kids-cricket", "new-phone"];
 export const trafficScenarios = trafficScenarioIds.map(id => testScenarios.find(item => item.id === id)!);
 export type Assumptions = { mix: number[]; moment: number; tone: number; topic: number; generic: number; conversion: number; readCost: number; daily: number; correct: number };
 export const defaultAssumptions: Assumptions = { mix: [20,10,15,15,10,15,15], moment: 3, tone: 1.8, topic: 1.2, generic: 0.6, conversion: 4, readCost: 0.00024, daily: 100000000, correct: 188 };
@@ -48,7 +48,7 @@ export function trafficReport(settings: Omit<PipelineSettings,"inputs"|"mode">, 
       rows.push({key:scenario.id+mode,mode,brandId:winner.brandId,dealId:winner.dealId,label:groups+": "+[...card.topics,card.sentiment,card.contentType,...card.moments].filter(Boolean).join(" · "),requests,impressions,clicks:impressions*quality/100,spend:impressions*winner.finalBid/1000,incidents:!safe?impressions:0,recovered:mode==="enhanced" && baselineBlock && safe?impressions:0,baselineBlocks:baselineBlock?requests:0,blockedDealIds:decision.suitability.filter(item=>!item.allowed).map(item=>item.dealId),blockedIds:[...new Set(decision.suitability.filter(item=>!item.allowed && !decision.suitability.some(other=>other.brandId===item.brandId && other.allowed)).map(item=>item.brandId))],source:"simulated traffic mix"});
     });
   });
-  buckets.forEach(bucket=>rows.push({key:bucket.key,mode:bucket.mode,brandId:bucket.brandId,dealId:bucket.dealId,label:"Live: "+[...bucket.topics,bucket.tone,bucket.contentType,...bucket.moments].join(" · "),requests:bucket.impressions,impressions:bucket.monetised===false?0:bucket.impressions,clicks:bucket.monetised===false?0:bucket.clicks,spend:bucket.spend,incidents:bucket.safetyIncidents,recovered:bucket.spotsRecovered,baselineBlocks:bucket.spotsRecovered,blockedIds:[],blockedDealIds:[],source:"Live Simulator events"}));
+  buckets.filter(bucket => bucket.scenarioId && trafficScenarioIds.includes(bucket.scenarioId)).forEach(bucket=>rows.push({key:bucket.key,mode:bucket.mode,brandId:bucket.brandId,dealId:bucket.dealId,label:"Live: "+[...bucket.topics,bucket.tone,bucket.contentType,...bucket.moments].join(" · "),requests:bucket.impressions,impressions:bucket.monetised===false?0:bucket.impressions,clicks:bucket.monetised===false?0:bucket.clicks,spend:bucket.spend,incidents:bucket.safetyIncidents,recovered:bucket.spotsRecovered,baselineBlocks:bucket.spotsRecovered,blockedIds:[],blockedDealIds:[],source:"Live Simulator events"}));
   const grouped = new Map<string, TrafficRow>();
   rows.forEach(row => {
     const key=JSON.stringify([row.mode,row.brandId,row.dealId,row.label,row.source,row.blockedIds,row.blockedDealIds]);
