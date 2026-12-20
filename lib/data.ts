@@ -26,6 +26,7 @@ export type Deal = {
   wantedMoments: string[];
   avoid: string[];
   avoidMoods: string[];
+  blockedRisk?: string[];
   includeKeywords: string[];
   excludeKeywords: string[];
   rulesApproved: boolean;

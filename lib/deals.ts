@@ -18,6 +18,6 @@ export function prepareDeal(draft: DealDraft, brands: Brand[], deals: Deal[]): {
   let brandId = brandStem, brandSuffix = 2;
   while (!existing && brands.some(brand => brand.id === brandId)) brandId = `${brandStem}_${brandSuffix++}`;
   const brand: Brand = existing ?? { id: brandId, name: draft.buyer.trim(), industry: draft.industry, avoid: [], maxRisk: safetyCeiling(draft.industry, "Moderate"), wantedTopics: [], wantedMoments: [], bid: draft.floorPrice };
-  const deal: Deal = { emphasis: draft.emphasis, id, brandId: brand.id, name: `${brand.name} · curated`, enabled: true, curated: true, rulesApproved: true, safetyLevel: draft.safetyLevel, floorPrice: draft.floorPrice, wantedTopics: [...draft.wantedTopics], wantedMoments: [...draft.wantedMoments], avoid: rules.avoid, avoidMoods: rules.avoidMoods, maxRisk: rules.maxRisk, includeKeywords: [...draft.includeKeywords], excludeKeywords: [...draft.excludeKeywords] };
+  const deal: Deal = { emphasis: draft.emphasis, id, brandId: brand.id, name: `${brand.name} · curated`, enabled: true, curated: true, rulesApproved: true, safetyLevel: draft.safetyLevel, floorPrice: draft.floorPrice, wantedTopics: [...draft.wantedTopics], wantedMoments: [...draft.wantedMoments], avoid: rules.avoid, avoidMoods: rules.avoidMoods, blockedRisk: rules.blockedRisk, maxRisk: rules.maxRisk, includeKeywords: [...draft.includeKeywords], excludeKeywords: [...draft.excludeKeywords] };
   return { brand, deal };
 }
