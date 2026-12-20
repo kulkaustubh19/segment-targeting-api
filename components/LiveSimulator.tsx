@@ -44,6 +44,8 @@ export default function LiveSimulator() {
   // cannot mutate a server-rendered textarea before React hydrates it.
   const [analysing, setAnalysing] = useState(false);
   const [aiResult,setAIResult]=useState<PageReadResult|null>(null);
+  const [backgroundReading,setBackgroundReading]=useState(false);
+  const backgroundStarted=useRef(false);
   const [aiError,setAIError]=useState<string>();
   const [ownPayload,setOwnPayload]=useState<{url:string}|{text:string}|null>(null);
   const readAbort=useRef<AbortController|null>(null),readGeneration=useRef(0);
@@ -64,7 +66,7 @@ export default function LiveSimulator() {
   const busy = playing || analysing;
   const finished = Boolean(run && revealed === run.frames.length);
   const hasContext = Boolean(plan && plan.steps.slice(0, revealedSteps).some(step => step.id === "fast-3"));
-  function reset() { readGeneration.current++;readAbort.current?.abort();setAnalysing(false);setAIResult(null);setAIError(undefined);setRun(null); setPlaying(false); setRevealed(0); setClicked(false); setSelectedRow(null); executionLock.current = false; }
+  function reset() { readGeneration.current++;readAbort.current?.abort();setAnalysing(false);setBackgroundReading(false);backgroundStarted.current=false;setAIResult(null);setAIError(undefined);setRun(null); setPlaying(false); setRevealed(0); setClicked(false); setSelectedRow(null); executionLock.current = false; }
   function updateInputs(changes: Partial<SimulatorInputs>) {
     reset(); setShortcutId(""); store.setSimulatorInputs({ ...inputs, ...changes });
   }
@@ -78,13 +80,52 @@ export default function LiveSimulator() {
     if (selectedContent.isNew && !store.cache[selectedContent.url]?.card.understanding?.labelsSource) store.invalidateCache(selectedContent.url);
   }
 
-  const advance = useCallback(async () => {
+  const advance = useCallback(() => {
     if (analysing || customEmpty || finished || executionLock.current) return;
     executionLock.current = true;
-    let activeRun = run ?? buildComparison({ liveComparison: true, inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: "enhanced", integrationToggles: store.integrationToggles });
-    if(revealed===2&&!aiResult) {
+    const activeRun = run ?? buildComparison({ liveComparison: true, inputs, cache: store.cache, deals: store.deals, brands: store.brands, publisherControls: store.publisherControls, mode: "enhanced", integrationToggles: store.integrationToggles });
+    const active = activeRun.enhanced;
+    if (!run) { setRun(activeRun); impressionId.current = crypto.randomUUID(); }
+    const frame = activeRun.frames[revealed];
+    if (!frame) { executionLock.current = false; return; }
+    for (const step of frame.baselineSteps) if (step.api) store.recordApiCall({ ...step.api, request: { input: step.api.request, counterfactual: true }, response: { output: step.api.response, counterfactual: true, served: false } });
+    for (const step of [...frame.enhancedSteps, ...frame.deepSteps]) {
+      if (step.api) store.recordApiCall(step.effect === "log" ? { ...step.api, request: { event: "impression", impressionId: impressionId.current, brandId: active.winner.brandId, channel, tagCombination: tagCombinationKey(active.servedMode, active.decision.loggedCard), userDataUsed: false } } : step.api);
+      if (step.effect === "queue" && !backgroundStarted.current) store.enqueueDeepPath(content.url, active.queueReason);
+      if (step.effect === "cache" && active.writtenEntry && !backgroundStarted.current) {
+        const entry = { ...active.writtenEntry, cachedAt: Date.now() };
+        store.putCache(entry);
+        const job = store.deepPathQueue.find(job => job.url === content.url && job.status === "pending");
+        if (job) store.completeDeepPath(job.id, entry);
+      }
+    }
+    const next = revealed + 1;
+    setRevealed(next);
+    if (next === activeRun.frames.length) {
+      store.logImpression(impressionId.current, active.servedMode, active.decision.loggedCard, { scenarioId: content.id, dealId: active.winner.dealId, brandId: active.winner.brandId, cpm: active.winner.finalBid, monetised: active.winner.monetised, safetyIncident: active.decision.resultBadge === "Unsafe placement", spotRecovered: active.decision.resultBadge === "Safe page recovered" });
+      setPlaying(false);
+    }
+    window.setTimeout(() => { executionLock.current = false; }, 0);
+  }, [analysing, customEmpty, finished, run, inputs, store, revealed, content, channel, aiResult, ownPayload]);
+
+  useEffect(()=>{
+    if(!run||revealed<2||backgroundStarted.current)return;
+    backgroundStarted.current=true;
+    const saved=run.enhanced.fastEntry;
+    const needsRead=!run.enhanced.decision.baselineInfo&&(!run.enhanced.cacheHit||saved.source==="quick_guess");
+    if(!needsRead){
+      const demo=contentPresets.find(item=>item.id===content.id);
+      const result=fallbackReadResult(demo?.id,content.title);
+      const existing=saved.card.understanding;
+      if(existing?.source==="gemini"&&existing.pageLabels){result.labels=existing.pageLabels;result.raw=existing.pageLabels;result.source="gemini";result.model=existing.model;result.fallbackModel=existing.fallbackModel===true;}
+      result.cachedAt=saved.cachedAt;result.ttlMs=saved.ttl;result.latencyMs=0;result.cached=true;
+      setAIResult(result);return;
+    }
+    store.enqueueDeepPath(content.url,run.enhanced.queueReason);
+    async function readBackground(){
+
       const generation=readGeneration.current,controller=new AbortController();readAbort.current=controller;
-      const timer=setTimeout(()=>controller.abort(),10500),started=performance.now();setAnalysing(true);
+      const timer=setTimeout(()=>controller.abort(),10500),started=performance.now();setBackgroundReading(true);
       const demo=contentPresets.find(item=>item.id===content.id);
       const payload=demo?{action:"read_page",demoId:demo.id}:ownPayload??{action:"read_page",headline:content.title.slice(0,200),text:content.text.join("\n").slice(0,1500)};
       let result:PageReadResult,understanding:UnderstandingResult;
@@ -109,42 +150,20 @@ export default function LiveSimulator() {
         const code=controller.signal.aborted?"timeout":error instanceof Error&&["missing_key","unauthenticated","rate_limited","timeout","model_error","parse_error"].includes(error.message)?error.message:"model_error";
         setAIError(code);result=fallbackReadResult(demo?.id,content.title,Math.round(performance.now()-started));understanding=readResultToUnderstanding(result);
         store.recordApiCall(mockCall("POST","/api/understand",payload,{error:code,source:result.source},code==="timeout"?504:503,result.latencyMs));
-      }finally{clearTimeout(timer);if(generation===readGeneration.current)setAnalysing(false);}
+      }finally{clearTimeout(timer);if(generation===readGeneration.current)setBackgroundReading(false);}
       if(generation!==readGeneration.current)return;
       setAIResult(result);
+      understanding.pageLabels=result.labels;
       const prepared=liveInput(understanding,"web",content.text.join("\n"));
       prepared.entry.card={...prepared.entry.card,url:content.url,title:content.title};
-      prepared.entry.cachedAt=result.cachedAt;prepared.entry.ttl=result.ttlMs;prepared.entry.source=result.source==="quick_estimate"?"quick_guess":"deep_path";
+      prepared.entry.cachedAt=result.cachedAt;prepared.entry.ttl=result.ttlMs;prepared.entry.source=result.source==="quick_estimate"||demo?.isNew&&result.source!=="gemini"?"quick_guess":"deep_path";
       store.putCache(prepared.entry);
-      activeRun=buildComparison({liveComparison:true,inputs,cache:{...store.cache,[content.url]:prepared.entry},deals:store.deals,brands:store.brands,publisherControls:store.publisherControls,mode:"enhanced",integrationToggles:store.integrationToggles});
-      activeRun.enhanced.deepMs=result.latencyMs;
-      const readStep=activeRun.frames[2]?.enhancedSteps.find(step=>step.id==="fast-3");
-      if(readStep){readStep.name="Understand / AI read";readStep.did="Read page once; saved the returned context card for targeting. AI time is background work, excluded from ad decision time.";readStep.passed=result.labels;readStep.api=mockCall("POST","/api/understand",payload,{source:result.source,model:result.model,labels:result.labels,error:result.source==="gemini"?undefined:"fallback"},result.source==="gemini"?200:503,result.latencyMs);}
-      setRun(activeRun);
+      const job=store.deepPathQueue.find(job=>job.url===content.url&&job.status==="pending");
+      if(job)store.completeDeepPath(job.id,prepared.entry);
+
     }
-    const active = activeRun.enhanced;
-    if (!run) { setRun(activeRun); impressionId.current = crypto.randomUUID(); }
-    const frame = activeRun.frames[revealed];
-    if (!frame) { executionLock.current = false; return; }
-    for (const step of frame.baselineSteps) if (step.api) store.recordApiCall({ ...step.api, request: { input: step.api.request, counterfactual: true }, response: { output: step.api.response, counterfactual: true, served: false } });
-    for (const step of [...frame.enhancedSteps, ...frame.deepSteps]) {
-      if (step.api) store.recordApiCall(step.effect === "log" ? { ...step.api, request: { event: "impression", impressionId: impressionId.current, brandId: active.winner.brandId, channel, tagCombination: tagCombinationKey(active.servedMode, active.decision.loggedCard), userDataUsed: false } } : step.api);
-      if (step.effect === "queue") store.enqueueDeepPath(content.url, active.queueReason);
-      if (step.effect === "cache" && active.writtenEntry) {
-        const entry = { ...active.writtenEntry, cachedAt: Date.now() };
-        store.putCache(entry);
-        const job = store.deepPathQueue.find(job => job.url === content.url && job.status === "pending");
-        if (job) store.completeDeepPath(job.id, entry);
-      }
-    }
-    const next = revealed + 1;
-    setRevealed(next);
-    if (next === activeRun.frames.length) {
-      store.logImpression(impressionId.current, active.servedMode, active.decision.loggedCard, { scenarioId: content.id, dealId: active.winner.dealId, brandId: active.winner.brandId, cpm: active.winner.finalBid, monetised: active.winner.monetised, safetyIncident: active.decision.resultBadge === "Unsafe placement", spotRecovered: active.decision.resultBadge === "Safe page recovered" });
-      setPlaying(false);
-    }
-    window.setTimeout(() => { executionLock.current = false; }, 0);
-  }, [analysing, customEmpty, finished, run, inputs, store, revealed, content, channel, aiResult, ownPayload]);
+    void readBackground();
+  },[run,revealed,content,ownPayload,store]);
 
   useEffect(() => {
     if (!playing || finished) return;
@@ -194,8 +213,8 @@ export default function LiveSimulator() {
       <div className="mt-5 flex flex-wrap gap-2"><button type="button" disabled={analysing || customEmpty || finished} onClick={() => setPlaying(!playing)} className="btn-primary">{playing ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}{playing ? "Pause" : "Play"}</button><button type="button" className="btn-secondary" disabled={analysing || customEmpty || finished} onClick={() => { setPlaying(false); advance(); }}>Next<ArrowRight size={15} aria-hidden /></button><button type="button" className="btn-secondary" disabled={analysing} onClick={() => { reset(); resetFailureModes(); }}><RotateCcw size={15} aria-hidden />Reset</button>{finished && <button type="button" className="btn-secondary" onClick={() => { reset(); setPlaying(true); }}>Replay as next visitor<ArrowRight size={15} aria-hidden /></button>}</div>
     </section>
     <ModeComparison run={run} finished={finished} previews={[<SimulatorPreview key="basic" content={previewContent} ad={basicAd} baseline />, <SimulatorPreview key="enhanced" content={content} ad={displayedAd} baseline={baselineActive} />]} />
-    <DataPipeline readingAI={analysing && revealed===2} run={run} revealed={revealed} playing={playing} contextSignals={contextSignals} />
-    <AIReadPanel result={aiResult} loading={analysing && revealed===2} error={aiError} />
+    <DataPipeline aiResult={aiResult} aiError={aiError} readingAI={backgroundReading} run={run} revealed={revealed} playing={playing} contextSignals={contextSignals} />
+    <AIReadPanel result={aiResult} loading={backgroundReading} error={aiError} />
     <IntegrationMap plan={plan} revealed={revealedSteps} playing={busy} finished={finished} activeStep={run?.frames[revealed - 1]?.enhancedSteps.at(-1)} baseline={baselineActive} toggles={store.integrationToggles} onToggle={(key, value) => { reset(); store.updateIntegrationToggles({ [key]: value }); }}>
       <PublisherControls controls={store.publisherControls} disabled={busy} onChange={changes => { reset(); store.updatePublisherControls(changes); store.recordApiCall(mockCall("PATCH", "/publisher/controls", changes, { ...store.publisherControls, ...changes })); }} />
     </IntegrationMap>
